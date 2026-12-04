@@ -1,0 +1,44 @@
+[project]
+name = "openatm"
+version = "0.1.0"
+description = "High-fidelity atmosphere model (mean + Monte Carlo dispersions, 0-200+ km) for trajectory simulation, built only from public models and data."
+readme = "README.md"
+authors = [
+    { name = "Luke Sloan" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pymsis>=0.10",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+era5 = [
+    "cdsapi>=0.7",
+    "xarray>=2024.1",
+    "netcdf4>=1.6",
+]
+plot = [
+    "matplotlib>=3.11.2",
+]
+
+[project.scripts]
+openatm = "openatm.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# The repo root IS the package: map root files to the `openatm` import name,
+# and ship only the modules + built climatologies (never tests, tools, ...).
+[tool.hatch.build.targets.wheel]
+only-include = ["__init__.py", "auxiliary.py", "boundary_layer.py", "cli.py", "climatology.py", "constants.py",
+                "dispersions.py", "era5.py", "geodesy.py", "gusts.py", "igra.py", "model.py", "msis.py", "paths.py",
+                "perturbations.py", "profile.py", "py.typed", "sites.py", "sounding.py", "table.py", "thermo.py",
+                "ussa76.py", "winds.py", "data/clim"]
+artifacts = ["data/clim/*.npz"]  # git-ignored, but shipped
+sources = { "" = "openatm" }
+# editable install: put the parent folder on sys.path so this folder imports as `openatm`
+# (the folder must stay named "openatm")
+dev-mode-dirs = [".."]
