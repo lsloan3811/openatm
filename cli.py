@@ -50,7 +50,7 @@ def _common(p):
     p.add_argument("--f107", type=float)
     p.add_argument("--f107a", type=float)
     p.add_argument("--ap", type=float, default=15.0)
-    p.add_argument("--clim", help="site climatology: .npz path or bundled name, e.g. spaceport (see data/clim)")
+    p.add_argument("--clim", help="site climatology: .npz path, or the name of one in data/clim, e.g. spaceport")
     p.add_argument("--sounding", help="auxiliary profile: UWyo TEXT:LIST file or CSV")
     p.add_argument("--top-km", type=float, default=200.0)
     p.add_argument("--thermo-scale", type=float, default=1.0)
@@ -83,7 +83,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int)
     p.add_argument("--out", default="trajectory_atm.csv")
 
-    p = sub.add_parser("era5-download", help="download ERA5 for a site (needs cdsapi + key)")
+    p = sub.add_parser("era5-download", help="download ERA5 (needs cdsapi + key); Black Rock unless --lat/--lon/--elev given")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--years", default="1995-2024")
     p.add_argument("--months", default="1-12")
@@ -92,7 +92,7 @@ def main(argv=None):
     p.add_argument("--elev", type=float, default=0.0)
     p.add_argument("--z0", type=float, default=0.03)
 
-    p = sub.add_parser("era5-build", help="build site climatology npz from downloaded ERA5")
+    p = sub.add_parser("era5-build", help="build site climatology npz from downloaded ERA5 (same --lat/--lon/--elev)")
     p.add_argument("--in-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--lat", type=float)

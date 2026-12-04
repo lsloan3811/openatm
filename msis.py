@@ -2,8 +2,8 @@
 
 MSIS 2.x spans the ground to the exobase. Below ~70 km it is fit to MERRA-2
 reanalysis, so it is a usable (zonal/seasonal) climatology there too, but it
-has no orography or site-specific boundary layer: use the ERA5 site
-climatology or a sounding for the lower atmosphere when you can.
+has no orography or site-specific boundary layer: use a site climatology
+(ERA5 or radiosonde) or a sounding for the lower atmosphere when you can.
 """
 
 from __future__ import annotations

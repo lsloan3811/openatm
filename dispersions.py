@@ -4,8 +4,9 @@ These generic mid-latitude values are representative magnitudes of
 day-to-day variability about a monthly mean, assembled from open literature
 (radiosonde/rocketsonde climatologies, reanalysis spread, MSIS model-data
 residuals). They are PLACEHOLDERS for when no site climatology is loaded.
-Build the ERA5 site climatology (``openatm build-era5``) to replace everything
-below ~45 km with statistics measured at your launch site.
+Load a site climatology to replace them with measured statistics: radiosondes
+(``openatm igra-build``) up to ~28-30 km, or ERA5 (``openatm era5-build``) up to
+~45 km. Vertical wind stays parametric with radiosondes, which do not measure it.
 
 Everything is a function of geometric altitude in km and is linearly
 interpolated. Thermosphere density sigma excludes solar-activity uncertainty,

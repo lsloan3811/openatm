@@ -10,9 +10,10 @@
 
 Altitude layering
 -----------------
-ground .. ~45 km : ERA5 site climatology if provided (else NRLMSIS 2.x, whose
-                   lower atmosphere is a MERRA-2 based climatology)
-~35-45 km        : smooth blend
+lower atmosphere : site climatology if provided, ERA5 or radiosonde (else
+                   NRLMSIS 2.x, whose lower atmosphere is a MERRA-2 based
+                   climatology)
+blend            : smooth, 35-45 km with ERA5, ~23-30 km with radiosondes
 above            : NRLMSIS 2.x (T, rho, p, composition) + geostrophic (or
                    user HWM) winds, driven by F10.7 / Ap
 anywhere         : auxiliary profiles (sondes/forecasts) and pad weather
@@ -145,6 +146,27 @@ class MonteCarloSet:
 
 
 class Atmosphere:
+    """Mean atmosphere plus dispersions for one site and time.
+
+    site, time          : :class:`Site` and UTC time (ISO string, datetime or datetime64)
+    space_weather       : F10.7 / Ap drivers (default: the "moderate" preset)
+    climatology         : SiteClimatology, or a string: the name of one in data/clim
+                          or an .npz path (pass ``str(path)`` for a pathlib.Path)
+    dispersion          : DispersionModel used where the climatology has no data
+    auxiliary_profiles  : soundings / forecasts, applied in order
+    surface_obs         : pad weather, applied last so that it wins near the ground
+    upper_wind_model    : callable (time, lat, lon, alt_m) -> (u, v); default geostrophic
+    blend_km            : climatology -> MSIS blend, lowered if the climatology ends below it
+    top_km, dz_m        : grid top, and grid spacing above 3 km AGL
+    thermo_scale, wind_scale, vertical_wind_scale : multipliers on the dispersions
+    sampling            : "bootstrap", "gaussian" (much slower per realization) or
+                          "parametric"; the first two need a climatology
+    space_weather_dispersion : also scatter F10.7 / Ap in each realization
+    bl_depth_m, obukhov_length : similarity-theory wind layer, used only without a climatology
+
+    Turbulence and discrete gusts (gusts.py) are not included: add them in the simulation.
+    """
+
     def __init__(
         self,
         site: Site = BLACK_ROCK,
@@ -276,7 +298,7 @@ class Atmosphere:
 
     # ------------------------------------------------------------------ dispersions
     def _empirical_large(self, rng):
-        """ERA5 anomaly draws (2 independent copies) mapped to the model grid."""
+        """Climatology anomaly draws (2 independent copies) mapped to the model grid."""
         c = self.clim
         draws = c.draw_anomalies(rng, self.month, self.hour, n=2, method=self.sampling, complete_to_m=self.blend[1])
         Tm = c.mean(self.month, self.hour)[:, CLIM_VARS.index("T")]

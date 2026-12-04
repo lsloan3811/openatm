@@ -158,7 +158,7 @@ class SurfaceObservation:
             sp_obs_prof = log_wind_speed(zagl, self.wind_speed, self.wind_height_agl, self.z0, self.obukhov_length)
             d_obs = np.radians(self.wind_dir_from if self.wind_dir_from is not None else 0.0)
             u_obs, v_obs = -sp_obs_prof * np.sin(d_obs), -sp_obs_prof * np.cos(d_obs)
-            # linear blend from obs-shaped profile at ground to model at top of layer
+            # cosine blend from obs-shaped profile at ground to model at top of layer
             wgt = 1.0 - cosine_ramp(zagl / top)
             out.u = wgt * u_obs + (1 - wgt) * base.u
             out.v = wgt * v_obs + (1 - wgt) * base.v

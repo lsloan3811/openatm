@@ -40,7 +40,7 @@ openatm igra-build --site spaceport
 ```bash
 uv sync                 # numpy, scipy, pymsis
 uv sync --extra era5    # + cdsapi, xarray, netCDF4 for building site climatology
-uv sync --all-extras    # everything (era5 + plot)
+uv sync --all-extras    # everything (era5 + matplotlib for your own plots; openatm does not use it)
 ```
 
 `uv sync` is exact: a plain `uv sync` *uninstalls* any extras not named.
@@ -61,7 +61,7 @@ from openatm import Atmosphere, BLACK_ROCK, SpaceWeather
 
 atm = Atmosphere(BLACK_ROCK, "2027-06-20T15:00Z",
                  space_weather=SpaceWeather.preset("moderate"),   # or SpaceWeather(f107, f107a, ap)
-                 climatology="blackrock")         # built sonde climatology (see Install), or any .npz path
+                 climatology="blackrock")         # built sonde climatology (see Install), or an .npz path string
 
 mean = atm.mean_profile()        # Profile: alt, T, p, rho, u, v, w, q, M, gamma, species...
 sig  = atm.sigma_profile()       # 1-sigma rho/T/p (relative), u/v/w (m/s) vs altitude
@@ -69,7 +69,7 @@ sig  = atm.sigma_profile()       # 1-sigma rho/T/p (relative), u/v/w (m/s) vs al
 # Monte Carlo: each realization is a full dispersed atmosphere
 mc = atm.monte_carlo(1000, seed=2027)
 tbl = mc[17].table(dz=10.0)      # fast lookup table for the integrator
-s = tbl.scalar(35_000.0)         # ~1 us -> AtmState(T, p, rho, a, mu, u, v, w, M, gamma, q, mfp)
+s = tbl.scalar(35_000.0)         # a few us -> AtmState(T, p, rho, a, mu, u, v, w, M, gamma, q, mfp)
 s.wind_ned                       # (north, east, down)
 ```
 
@@ -110,14 +110,15 @@ just decorrelated by the horizontal offset.
 from openatm import AuxiliaryProfile, SurfaceObservation
 from openatm.sounding import fetch_wyoming, parse_wyoming_text, load_csv, from_arrays
 
-sonde = parse_wyoming_text(fetch_wyoming(72489, "2027-06-20T12:00Z"))  # Reno (REV) 12Z
+# Reno (REV) 12Z. Use a sounding that has already flown: 00Z or 12Z, not a future date
+sonde = parse_wyoming_text(fetch_wyoming(72489, "2027-06-20T12:00Z"))
 atm = Atmosphere(BLACK_ROCK, "2027-06-20T15:00Z",
                  auxiliary_profiles=(AuxiliaryProfile(sonde, fade_m=3000, sigma_scale=0.3),),
                  surface_obs=SurfaceObservation(T=301.2, p=87150, wind_speed=4.5, wind_dir_from=200, rh=0.12))
 ```
 
-* **Auxiliary profile**: it replaces the
-  mean inside its altitude range and fades back to the model above and below.
+* **Auxiliary profile**: it replaces the mean inside its altitude range and
+  fades back to the model above and below.
   Dispersions inside it are scaled by `sigma_scale`, but only for what it
   measured: without winds (or with `use_winds=False`) wind dispersions are
   untouched. Vertical-wind dispersion is never reduced.
@@ -131,11 +132,28 @@ atm = Atmosphere(BLACK_ROCK, "2027-06-20T15:00Z",
 * Any forecast (GFS/HRRR through `herbie`, etc.) can be fed in through
   `from_arrays(alt, T, p=..., u=..., v=..., rh=...)`.
 
-### Site climatology from ERA5 (strongly recommended)
+### Turbulence and gusts
 
-Without it, the model below ~45 km is MSIS's zonal climatology plus generic
+`Atmosphere` does not add turbulence. Its small-scale perturbations have vertical
+scales of 0.5 km and up; for shorter gusts, add these in your simulation:
+
+```python
+from openatm import DrydenGenerator, one_minus_cosine_gust
+gen = DrydenGenerator(seed=1, severity="light")      # light | moderate | severe
+ug, vg, wg = gen.step(dt, airspeed, alt_agl)         # m/s: along, lateral, vertical to the airspeed
+```
+
+`synthesize_along_path` gives a von Kármán or Dryden series versus distance, and
+`one_minus_cosine_gust` a discrete gust.
+
+### Site climatologies (strongly recommended)
+
+Without one, the lower atmosphere is MSIS's zonal climatology plus generic
 dispersions. MSIS doesn't know Black Rock's summer surface heating or local
-jet statistics. To build a site climatology:
+jet statistics. There are two sources: radiosondes (IGRA: quick, no account, to
+~30 km) and ERA5 (needs an account and a long download, to ~48 km).
+
+### Site climatology from ERA5
 
 ```bash
 # 1. free CDS account + ~/.cdsapirc  (https://cds.climate.copernicus.eu/how-to-api)
@@ -153,11 +171,15 @@ model takes:
 * empirical dispersions: `sampling="bootstrap"` (an actual historical anomaly:
   realistic, non-Gaussian, physically consistent) or `"gaussian"` (full
   altitude×variable covariance through EOFs). Above the data the anomaly
-  continues smoothly into the parametric model.
+  continues smoothly into the parametric model. `"gaussian"` redoes the EOFs for
+  every realization: about 1 s each, against about 0.05 s for `"bootstrap"`.
+
+The ERA5 commands use Black Rock unless you give `--lat --lon --elev`; give the
+same values to both.
 
 ### Site climatology from radiosondes (IGRA; no account, ~1 minute)
 
-Dispersions derived from 30 years of real soundings at the nearest upper-air
+Means and dispersions from 30 years of real soundings at the nearest upper-air
 station.
 
 The release wheel includes both sites, built, in `data/clim/` as
@@ -181,9 +203,18 @@ uv run openatm igra-build --site blackrock     # Reno NV (72489), ~158 km SW  ->
 uv run openatm igra-build --site spaceport     # Santa Teresa NM (72364), ~127 km S
 ```
 
+The command covers these two sites. For another one, use Python:
+
+```python
+from openatm import Site, igra
+site = Site("My site", lat=39.0, lon=-118.5, elevation_m=1250.0)
+path = igra.download(72489, "igra_raw")              # WMO number of a nearby US station, or a full IGRA id
+igra.build_climatology(path, site).save("mysite.npz")
+```
+
 `climatology=` and `--clim` accept a bare name, which is looked up in
 `data/clim/` (`"spaceport"` finds `spaceport_igra.npz`), or any
-`.npz` path. The data folder is git-ignored because the files are large.
+`.npz` path as a string. The data folder is git-ignored because the files are large.
 A wheel includes whatever is in `data/clim` when it is built (~140 MB for both
 sites) and leaves out the raw IGRA downloads, so run `igra-build` before building a release.
 
@@ -200,20 +231,24 @@ How it is used:
   burst at 25–35 km). The sonde → MSIS blend then sits just below it
   (about 23–28 km and 25–30 km).
 * Bootstrap and Gaussian draws use only soundings that are **complete up to the
-  blend top** (about 85 % of them). This keeps a burst from showing up as a
+  blend top** (81–93 % of them, depending on month and hour). This keeps a burst from showing up as a
   spurious zero anomaly.
 * **Vertical wind is not measured by sondes**, so `w` uses the parametric
   model. Above about 12 km above the station, missing humidity is treated as dry.
 * Sondes launch at 00Z/12Z only (≈ 17:00/05:00 local in summer). Afternoon
   launch times are interpolated between the two. ERA5's 06/18Z is better for
   the diurnal cycle near the surface.
-* The station is 130–160 km from the pad, which is fine for the free
+* The station is 127 km (Spaceport) or 158 km (Black Rock) from the pad, which is fine for the free
   atmosphere. The boundary layer at the playa differs; use `SurfaceObservation`
   and a launch-day sounding for that.
 
-Compared with the parametric defaults, the sonde statistics are markedly calmer in
-summer (density σ 0.4–1 % vs 1.5–3 %, 20–30 km wind σ ~3 m/s vs 5–6 m/s) and
-more active at the winter jet (wind σ ~17 m/s at 10–12 km vs 12).
+Measured σ at the two sites against the parametric defaults, which have no season:
+
+| | Summer (Jun–Aug) | Winter (Dec–Feb) | Default |
+|---|---|---|---|
+| Density, ground–28 km | 0.5–2.7 % | 0.9–4.6 % | 1–3 % |
+| Wind (u or v), 10–12 km | 8–14 m/s | 15–21 m/s | 10–12 m/s |
+| Wind (u or v), 20–28 km | 2–4 m/s | 4–14 m/s | 4–6 m/s |
 
 ## Layering
 
@@ -242,15 +277,15 @@ ground ┘  + auxiliary profiles + pad observation, anywhere
 | Vertical/horizontal/time correlation along trajectory | ✅ | deterministic position-based field |
 | Monte Carlo with seeds | ✅ | `monte_carlo(n, seed)`, reproducible |
 | Auxiliary profiles | ✅ | sondes, forecasts, CSV, arrays |
-| Vertical winds | ✅ | ERA5 ω-derived mean + perturbations |
+| Vertical winds | ✅ | perturbations; mean from ERA5 ω only (zero otherwise) |
 | Moisture (q, RH, dewpoint, vapor pressure) | ✅ | ERA5 / sounding / pad obs |
 | Speed of sound, viscosity, conductivity, mean free path, scale heights | ✅ | composition-aware γ, M |
 | Boundary layer / surface winds | ✅ | Monin–Obukhov |
-| Gusts / turbulence | ✅ | Dryden (in-the-loop) and von Kármán (spectral), 1-cos discrete gust |
+| Gusts / turbulence | ✅ | separate generators, not added by `Atmosphere`: Dryden (in-the-loop), von Kármán (spectral), 1-cos |
 | Sigma (standard deviation) output | ✅ | `sigma_profile()`, `MonteCarloSet.statistics()` |
 | Alternative thermosphere models (JB2008, MET) | ❌ | MSIS 2.1 only (MSIS 2.0/00 via `msis_version`) |
 | HWM-class empirical upper winds with tides | ⚠️ | geostrophic default; plug HWM14 in through `upper_wind_model` |
-| Global gridded lower-atmosphere climatology | ⚠️ | per-site ERA5 (fine for one launch site) |
+| Global gridded lower-atmosphere climatology | ⚠️ | one site at a time, from ERA5 or IGRA |
 | Validation against an independent atmosphere model | ❌ | not done yet; see below |
 
 ## Validation status
@@ -258,7 +293,8 @@ ground ┘  + auxiliary profiles + pad observation, anywhere
 Verified during development (the test suite isn't included in this folder):
 * USSA76 layer-base values to 5 significant figures. WGS84 gravity reference values. ECEF and geopotential round trips.
 * MSIS mass and composition consistency, gas law, and solar-activity response.
-* Mean profile is hydrostatic to 1% below 80 km. Gas law holds in every realization.
+* Mean profile (dp/dz against −ρg, all months, both sites, below 80 km): 0.2% with MSIS alone; with a sonde climatology 1% outside the climatology → MSIS blend and up to 8% inside it.
+* Gas law holds in every realization.
 * Monte Carlo sigmas match the specified sigmas. ρ–T correlation, vertical and horizontal decorrelation are reproduced.
 * No jumps at the ERA5 → MSIS blend, in all three sampling modes.
 * ERA5 processing (synthetic CDS-format netCDF): hydrostatic consistency, recovery of the injected sigmas, save/load.
@@ -268,8 +304,8 @@ Verified during development (the test suite isn't included in this folder):
 
 **Known limitations / do before flight use**
 1. **Default dispersion sigmas are placeholders** (generic mid-latitude
-   magnitudes, [dispersions.py](dispersions.py)). Build the ERA5
-   climatology. Above 45 km, consider tuning against published
+   magnitudes, [dispersions.py](dispersions.py)). Build a site
+   climatology. Above it, consider tuning against published
    rocketsonde/lidar/satellite variability (e.g. SABER, MLS, meteor-radar
    winds).
 2. **Upper winds (> ~45 km) are geostrophic.** The structure is right (summer
@@ -284,7 +320,10 @@ Verified during development (the test suite isn't included in this folder):
    ~90 km. Use `mfp` and the Knudsen number to switch to free-molecular aero.
 5. Altitudes are geodetic and treated as MSL. The geoid offset at Black Rock
    is about −20 m.
-6. The model has not been compared with an independent atmosphere model or
+6. **Pressure is not exactly hydrostatic** in the climatology → MSIS blend (see
+   above) or in perturbed profiles, where it follows from the perturbed density
+   and temperature through the gas law.
+7. The model has not been compared with an independent atmosphere model or
    flight data. Comparing means and sigmas at your site is the strongest
    validation available.
 
@@ -298,10 +337,12 @@ openatm trajectory traj.csv --seed 3 --out traj_atm.csv      # columns t_s,lat,l
 openatm igra-build --site blackrock|spaceport [--out clim.npz] [--years 1995-2024] [--station 72489]
 openatm era5-download / era5-build ...
 ```
-Common options: `--site blackrock|spaceport`, `--clim <name or .npz>`,
+Options of `profile`, `mc` and `trajectory`: `--time`, `--site blackrock|spaceport`,
+`--clim <name or .npz>`, `--sounding <UWyo text or .csv>`, `--top-km`,
 `--solar low|moderate|high|storm`, `--f107 --f107a --ap`,
 `--thermo-scale`, `--wind-scale`, `--sampling bootstrap|gaussian|parametric`,
-`--no-sw-dispersion`, `--lat --lon --elev` (overrides `--site`).
+`--no-sw-dispersion`, `--lat --lon --elev --z0` (override `--site`). Pad weather
+(`SurfaceObservation`) is available from Python only.
 
 ## Layout
 

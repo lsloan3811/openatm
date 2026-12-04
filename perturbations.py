@@ -147,7 +147,7 @@ def generate_parametric(
 
     ``large_init`` optionally pins the large-scale physical perturbation values
     (keys of VARS, shape (2,)) at ``init_alt_m``: used to continue an empirical
-    (ERA5) realisation smoothly upward.
+    (climatology) realisation smoothly upward.
     """
     alt = np.asarray(alt_m, dtype=float)
     zk = alt / 1e3

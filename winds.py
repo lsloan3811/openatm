@@ -4,7 +4,7 @@ Default: geostrophic wind diagnosed from NRLMSIS pressure gradients at
 constant geometric altitude (the same physics used to derive the CIRA-86
 middle-atmosphere wind climatology). Valid away from the equator and below
 ~100 km; above that, ion drag and viscosity break geostrophy, so the wind is
-smoothly limited. Tidal winds are not captured; they are represented in the
+faded to zero between 110 and 150 km. Speed is smoothly limited to 150 m/s. Tidal winds are not captured; they are represented in the
 perturbation model's wind sigmas.
 
 To use HWM14 instead (e.g. via ``pyhwm2014`` if you can compile it), pass any

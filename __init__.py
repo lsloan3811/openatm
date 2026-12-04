@@ -1,7 +1,8 @@
 """openatm - high-fidelity atmosphere model for trajectory simulation.
 
 Built only from public models and data: NRLMSIS 2.x, US Standard Atmosphere
-1976, ERA5 reanalysis, MIL-HDBK-1797 turbulence, WGS84.
+1976, ERA5 reanalysis, NOAA IGRA radiosondes, MIL-F-8785C / MIL-HDBK-1797
+turbulence, WGS84.
 """
 
 from .auxiliary import AuxiliaryProfile, SurfaceObservation

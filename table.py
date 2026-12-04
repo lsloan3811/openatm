@@ -53,7 +53,7 @@ class AtmosphereTable:
     extrapolated with the top scale height and the rest held.
 
     tbl = realization.table()
-    s = tbl.scalar(12000.0)   # pure-python, ~2 us, returns AtmState of floats
+    s = tbl.scalar(12000.0)   # pure-python, a few us, returns AtmState of floats
     S = tbl(alt_array)        # vectorised numpy, AtmState of arrays
     """
 

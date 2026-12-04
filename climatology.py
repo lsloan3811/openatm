@@ -1,4 +1,4 @@
-"""Site climatology built from reanalysis (ERA5) profiles.
+"""Site climatology built from ERA5 reanalysis (era5.py) or radiosondes (igra.py).
 
 Stores, for each (month, UTC hour) bin, every historical profile interpolated
 onto a common altitude grid. That gives:
@@ -54,7 +54,7 @@ class SiteClimatology:
 
     @classmethod
     def load(cls, path) -> "SiteClimatology":
-        """``path``: an .npz file, or the name of a bundled one (e.g. "spaceport", see paths.py)."""
+        """``path``: an .npz file, or the name of one in data/clim (e.g. "spaceport", see paths.py)."""
         from .paths import resolve_climatology
 
         z = np.load(resolve_climatology(path), allow_pickle=False)
@@ -67,7 +67,7 @@ class SiteClimatology:
         return cls(z["alt"], z["hours"], samples, meta)
 
     # ------------------------------------------------------------------ stats
-    # fraction of a bin's samples that must carry T and u for a level to count as
+    # fraction of a bin's samples that must carry T, u and v for a level to count as
     # "covered". Reanalysis is complete everywhere; radiosondes thin out above
     # ~25 km as balloons burst (draws then use only soundings complete to the
     # blend top, see draw_anomalies), so 75 % keeps them useful to ~28-30 km.

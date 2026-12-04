@@ -11,8 +11,11 @@ Levels without any data come out as NaN; the model falls back to its
 parametric statistics wherever a variable is missing (e.g. vertical wind,
 which sondes do not measure).
 
-    uv run openatm igra-build --site blackrock --out reno_clim.npz
-    uv run openatm igra-build --site spaceport --out epz_clim.npz
+    openatm igra-build --site blackrock     # -> data/clim/blackrock_igra.npz
+    openatm igra-build --site spaceport     # -> data/clim/spaceport_igra.npz
+
+The command covers the sites in sites.py. For any other site call
+:func:`download` and :func:`build_climatology` with your own ``Site``.
 """
 
 from __future__ import annotations

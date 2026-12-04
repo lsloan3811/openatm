@@ -22,8 +22,8 @@ BLACK_ROCK = Site("Black Rock Desert, NV", 40.87, -119.06, 1190.0, z0_m=0.0005, 
 
 SPACEPORT_AMERICA = Site("Spaceport America, NM", 32.99, -106.97, 1401.0, z0_m=0.03, raob_station="72364")
 
-# radiosonde stations: Black Rock -> Reno NV (REV, ~155 km SW);
-# Spaceport America -> Santa Teresa NM (EPZ, ~125 km S).
+# radiosonde stations: Black Rock -> Reno NV (REV, ~158 km SW);
+# Spaceport America -> Santa Teresa NM (EPZ, ~127 km S).
 SITES = {"blackrock": BLACK_ROCK, "spaceport": SPACEPORT_AMERICA, "spaceportamerica": SPACEPORT_AMERICA}
 
 

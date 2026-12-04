@@ -98,7 +98,12 @@ def from_arrays(
 
 
 def parse_wyoming_text(text: str, lat=0.0, lon=0.0) -> Profile:
-    """Parse University of Wyoming TEXT:LIST sounding output (fixed 7-char columns)."""
+    """Parse University of Wyoming TEXT:LIST sounding output (fixed 7-char columns).
+
+    Wind speed is read from ``SPED`` (current format, m/s) or ``SKNT`` (older
+    format, knots). Missing winds are interpolated in altitude; missing
+    dewpoints are treated as dry.
+    """
     m = re.search(r"<pre>(.*?)</pre>", text, re.S | re.I)
     body = m.group(1) if m else text
     lines = body.splitlines()
@@ -106,6 +111,7 @@ def parse_wyoming_text(text: str, lat=0.0, lon=0.0) -> Profile:
     if len(dash) < 2:
         raise ValueError("unrecognised Wyoming sounding format")
     header = lines[dash[0] + 1].split()
+    units = dict(zip(header, lines[dash[0] + 2].split()))
     rows = []
     for ln in lines[dash[1] + 1 :]:
         if not ln.strip() or ln.strip().startswith("Station") or "<" in ln:
@@ -130,11 +136,15 @@ def parse_wyoming_text(text: str, lat=0.0, lon=0.0) -> Profile:
         q = q_from_vapor_pressure(e, p)
     else:
         q = None
-    spd = g("SKNT")
+    spd, to_mps = g("SKNT"), KNOT
+    if spd is None and "SPED" in col:
+        if units.get("SPED") != "m/s":
+            raise ValueError(f"unexpected wind speed unit {units.get('SPED')!r} in Wyoming sounding")
+        spd, to_mps = g("SPED"), 1.0
     drc = g("DRCT")
     u = v = None
     if spd is not None:
-        u, v = wind_components(spd * KNOT, drc)
+        u, v = wind_components(spd * to_mps, drc)
         # fill missing winds by interpolation in altitude
         for arr in (u, v):
             bad = ~np.isfinite(arr)
