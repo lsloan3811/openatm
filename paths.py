@@ -4,8 +4,8 @@
     data/igra/   raw IGRA2 station downloads (inputs to ``openatm igra-build``)
     data/merra2/ per-site MERRA-2 monthly columns (inputs to ``openatm merra2-build``)
 
-Large and regenerable, so not in git: the release wheel includes data/clim (not the
-raw IGRA files); from a git checkout or install, run ``openatm igra-build``.
+data/clim/*.npz is in git via Git LFS (run ``git lfs pull`` if the files are
+pointers) and in the release wheel; the raw downloads are git-ignored and regenerable.
 """
 
 from __future__ import annotations

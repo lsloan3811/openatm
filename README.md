@@ -250,13 +250,14 @@ below ERA5.
 Means and dispersions from 30 years of real soundings at the nearest upper-air
 station.
 
-The release wheel includes both sites, built, in `data/clim/` as
-`blackrock_igra.npz` and `spaceport_igra.npz`. A git checkout or git install does
-not: run `igra-build` first (see Install). Refer to them by name:
+The built climatologies for all three sites are in `data/clim/` (`<site>_igra.npz`
+and `<site>_merra2.npz`), stored in Git LFS: install [Git LFS](https://git-lfs.com)
+before cloning, or run `git lfs pull` in an existing checkout. The release wheel
+includes them too. Refer to them by name:
 
 ```python
 from openatm import Atmosphere, SPACEPORT_AMERICA, list_climatologies
-list_climatologies()                     # ['blackrock_igra', 'spaceport_igra']
+list_climatologies()                     # ['blackrock_igra', 'blackrock_merra2', 'far_igra', ...]
 atm = Atmosphere(SPACEPORT_AMERICA, "2027-06-20T15:00Z", climatology="spaceport")
 ```
 
@@ -283,9 +284,9 @@ igra.build_climatology(path, site).save("mysite.npz")
 
 `climatology=` and `--clim` accept a bare name, which is looked up in
 `data/clim/` (`"spaceport"` finds `spaceport_igra.npz`), or any
-`.npz` path as a string. The data folder is git-ignored because the files are large.
-A wheel includes whatever is in `data/clim` when it is built (~140 MB for both
-sites) and leaves out the raw IGRA downloads, so run `igra-build` before building a release.
+`.npz` path as a string. Only `data/clim/*.npz` is in git (via LFS, ~1.15 GB); the
+raw IGRA and MERRA-2 downloads in `data/igra/` and `data/merra2/` are git-ignored.
+A wheel includes whatever is in `data/clim` when it is built and leaves out the raw downloads.
 
 The build downloads the station's IGRA2 file (~75–95 MB zip, into `data/igra/`)
 and stores every 00Z/12Z sounding from 1995 to 2024 (~21,500 per station)
@@ -449,7 +450,7 @@ Options of `profile`, `mc` and `trajectory`: `--time`, `--site blackrock|spacepo
 ```
 openatm/           this folder = the package
   pyproject.toml, uv.lock, README.md
-  data/clim/       built site climatologies (blackrock_igra.npz, spaceport_igra.npz, far_igra.npz); not in git
+  data/clim/       built site climatologies (<site>_igra.npz, <site>_merra2.npz); in Git LFS
   data/igra/       raw IGRA2 station downloads (only needed to rebuild)
   paths.py         data locations + climatology name lookup
   model.py         Atmosphere, Realization, MonteCarloSet (top level)

@@ -41,7 +41,7 @@ only-include = ["__init__.py", "auxiliary.py", "boundary_layer.py", "cli.py", "c
                 "dispersions.py", "era5.py", "geodesy.py", "gusts.py", "igra.py", "merra2.py", "model.py", "msis.py", "paths.py",
                 "perturbations.py", "profile.py", "py.typed", "sites.py", "sounding.py", "table.py", "thermo.py",
                 "ussa76.py", "winds.py", "data/clim"]
-artifacts = ["data/clim/*.npz"]  # git-ignored, but shipped
+artifacts = ["data/clim/*.npz"]  # Git LFS files, shipped
 sources = { "" = "openatm" }
 # editable install: put the parent folder on sys.path so this folder imports as `openatm`
 # (the folder must stay named "openatm")

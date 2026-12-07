@@ -15,4 +15,8 @@ wheels/
 era5_*/
 .pytest_cache/
 
-data/
+# raw downloads stay out of git; the built climatologies are in Git LFS (.gitattributes)
+data/*
+!data/clim/
+data/clim/*
+!data/clim/*.npz
