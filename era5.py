@@ -171,16 +171,17 @@ def process_arrays(
     q_sfc_all = q_from_vapor_pressure(vapor_pressure_from_dewpoint(d2m), sp)
 
     for i in range(nt):
-        above = plev < sp[i]
+        # levels above the ground; MERRA-2 also leaves below-ground levels undefined (NaN)
+        above = (plev < sp[i]) & np.isfinite(phi[i]) & np.isfinite(T[i]) & np.isfinite(u[i]) & np.isfinite(v[i])
         zl = z_lev[i, above]
         order = np.argsort(zl)
         zl = zl[order]
         Tl = T[i, above][order]
-        ql = np.clip(q[i, above][order], 0, None)
+        ql = np.clip(np.nan_to_num(q[i, above][order]), 0, None)
         ul, vl = u[i, above][order], v[i, above][order]
         pl = plev[above][order]
         rhol = pl * moist_molar_mass(ql) / (R_UNIVERSAL * Tl)
-        wl = -omega[i, above][order] / (rhol * normal_gravity(lat, zl))
+        wl = -np.nan_to_num(omega[i, above][order]) / (rhol * normal_gravity(lat, zl))
 
         zs = z_sfc_all[i]
         Ts, qs = t2m[i], q_sfc_all[i]
@@ -232,6 +233,7 @@ def _pick(ds, names):
 
 
 def process_files(pl_path, sfc_path, site, alt_grid):
+    """(months, hours, profiles, times) for one pair of downloaded ERA5 files."""
     import xarray as xr
 
     with xr.open_dataset(pl_path) as pl, xr.open_dataset(sfc_path) as sf:
@@ -244,27 +246,30 @@ def process_files(pl_path, sfc_path, site, alt_grid):
         sf = sf.sel({stdim: pl[tdim].values})
         pl = pl.transpose(tdim, ldim)
         A = lambda ds, k: np.asarray(ds[k].values, dtype=float)  # noqa: E731
-        return process_arrays(
-            pl[tdim].values, A(pl, ldim), A(pl, "z"), A(pl, "t"), A(pl, "u"), A(pl, "v"), A(pl, "q"), A(pl, "w"),
+        times = pl[tdim].values
+        return (*process_arrays(
+            times, A(pl, ldim), A(pl, "z"), A(pl, "t"), A(pl, "u"), A(pl, "v"), A(pl, "q"), A(pl, "w"),
             A(sf, "sp"), A(sf, "t2m"), A(sf, "d2m"), A(sf, "u10"), A(sf, "v10"), A(sf, "z"), site.lat, alt_grid,
-        )
+        ), np.asarray(times).astype("datetime64[h]"))
 
 
 def build_climatology(in_dir, site, alt_grid=None, source="ERA5") -> SiteClimatology:
     alt_grid = default_alt_grid(site.elevation_m) if alt_grid is None else np.asarray(alt_grid)
-    acc = defaultdict(list)
+    acc, tacc = defaultdict(list), defaultdict(list)
     files = sorted(glob.glob(os.path.join(in_dir, "pl_*.nc")))
     if not files:
         raise FileNotFoundError(f"no pl_*.nc files in {in_dir}")
     for pl in files:
         sfc = pl.replace(os.sep + "pl_", os.sep + "sfc_").replace("/pl_", "/sfc_")
-        months, hours, prof = process_files(pl, sfc, site, alt_grid)
+        months, hours, prof, t = process_files(pl, sfc, site, alt_grid)
         for m in np.unique(months):
             for h in np.unique(hours):
                 sel = (months == m) & (hours == h)
                 if sel.any():
                     acc[(int(m), int(h))].append(prof[sel])
+                    tacc[(int(m), int(h))].append(t[sel])
     samples = {k: np.concatenate(v) for k, v in acc.items()}
     hours = np.array(sorted({h for _, h in samples}))
     meta = dict(source=source, site=site.name, lat=site.lat, lon=site.lon, files=len(files))
-    return SiteClimatology(alt_grid, hours, samples, meta)
+    times = {k: np.concatenate(v) for k, v in tacc.items()}
+    return SiteClimatology(alt_grid, hours, samples, meta, times)

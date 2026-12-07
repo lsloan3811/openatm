@@ -12,6 +12,7 @@ It is assembled only from public models and data:
 | Thermosphere/mesosphere state + composition | NRLMSIS 2.1 via [`pymsis`](https://github.com/SWxTREC/pymsis) | public (NRL), wrapper MIT |
 | Lower/middle-atmosphere site climatology | ECMWF ERA5 reanalysis (Copernicus CDS) | free, Copernicus licence (attribution) |
 | Radiosonde site climatology (to ~30 km) | NOAA IGRA v2 | public, no account |
+| Reanalysis site climatology to ~64 km | NASA GMAO MERRA-2 (GEOS) | public, free Earthdata login |
 | Standard atmosphere 0–86 km | U.S. Standard Atmosphere 1976 | public domain |
 | Turbulence spectra / intensities | MIL-F-8785C, MIL-HDBK-1797 | public |
 | Gravity, geodesy | WGS84 (NIMA TR8350.2) | public |
@@ -40,6 +41,7 @@ openatm igra-build --site spaceport
 ```bash
 uv sync                 # numpy, scipy, pymsis
 uv sync --extra era5    # + cdsapi, xarray, netCDF4 for building site climatology
+uv sync --extra merra2  # + requests, netCDF4 for the MERRA-2 (GEOS) climatology
 uv sync --all-extras    # everything (era5 + matplotlib for your own plots; openatm does not use it)
 ```
 
@@ -150,8 +152,9 @@ ug, vg, wg = gen.step(dt, airspeed, alt_agl)         # m/s: along, lateral, vert
 
 Without one, the lower atmosphere is MSIS's zonal climatology plus generic
 dispersions. MSIS doesn't know Black Rock's summer surface heating or local
-jet statistics. There are two sources: radiosondes (IGRA: quick, no account, to
-~30 km) and ERA5 (needs an account and a long download, to ~48 km).
+jet statistics. There are three sources: radiosondes (IGRA: quick, no account, to
+~30 km), ERA5 (needs an account and a long download, to ~48 km) and MERRA-2
+(needs an Earthdata login, to ~64 km, 8x daily).
 
 ### Site climatology from ERA5
 
@@ -174,8 +177,73 @@ model takes:
   continues smoothly into the parametric model. `"gaussian"` redoes the EOFs for
   every realization: about 1 s each, against about 0.05 s for `"bootstrap"`.
 
-The ERA5 commands use Black Rock unless you give `--lat --lon --elev`; give the
-same values to both.
+The ERA5 commands take `--site blackrock|spaceport|far` (default Black Rock), or
+`--lat --lon --elev` for another pad; give the same values to both.
+
+### Site climatology from MERRA-2 (GEOS; Earthdata login, to ~64 km)
+
+NASA GMAO's MERRA-2 reanalysis (the GEOS-5 model) has pressure levels to 0.1 hPa
+(~64 km) every 3 hours, so measured means and dispersions continue through the
+stratopause into the lower mesosphere, where the other sources hand over to
+MSIS and the placeholder default sigmas. Above ~5 hPa it assimilates Aura MLS
+temperatures from August 2004; the default years are 2005-2024 to avoid the
+discontinuity when MLS came in.
+
+One-time: a free NASA Earthdata account (https://urs.earthdata.nasa.gov). In
+the profile, under Applications -> Authorized Apps, approve "NASA GESDISC DATA
+ARCHIVE". Then either add
+`machine urs.earthdata.nasa.gov login <user> password <pass>` to `~/.netrc`
+(Windows: `%USERPROFILE%\_netrc`), or create a token on the profile page and set
+`EARTHDATA_TOKEN`.
+
+```bash
+uv sync --extra merra2
+uv run openatm merra2-download --site far        # -> data/merra2/far/, one small file per month, resumable
+uv run openatm merra2-build    --site far        # -> data/clim/far_merra2.npz
+```
+```python
+atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far_merra2")   # MSIS blend 50-60 km
+```
+
+Only the 2x2 grid columns around the pad are fetched through Earthdata Cloud
+OPeNDAP (a few kB per day; day file names are looked up in NASA's public CMR
+catalogue), bilinearly interpolated to the pad, and processed by the same code
+as ERA5. The file stores its blend band (`--blend-km`, default 50-60 km), which
+`Atmosphere` uses unless you pass `blend_km=`. The grid is 0.5° x 0.625°, so
+the boundary layer is smoothed like ERA5's; use `SurfaceObservation` for the pad.
+
+### Layered: radiosondes, then MERRA-2, then MSIS
+
+Radiosondes resolve real wind shear near the ground but burst at ~25-35 km;
+MERRA-2 reaches ~64 km but smooths the lowest kilometres. `clim-splice` joins
+them **day by day**: every sounding is paired with the MERRA-2 profile of the
+same valid time and joined like the FAR station splice (cosine fade of T, u, v,
+q across the band, pressure re-integrated hydrostatically, density from the gas
+law). Each sample is then one real day's column from the pad to ~60 km, so
+bootstrap draws stay consistent across the join; MSIS takes over at the 50-60 km
+band stored in the MERRA-2 file.
+
+```bash
+uv run openatm igra-build   --site far      # sondes (the file must store sample times; rebuild older ones)
+uv run openatm merra2-build --site far
+uv run openatm clim-splice  --site far      # -> data/clim/far_sonde_merra2.npz, splice 20-25 km
+```
+```python
+atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far_sonde_merra2")
+```
+
+```
+ ~60 km ┬ MSIS (blend 50-60 km)
+        │ MERRA-2
+ ~25 km ┤ splice 20-25 km (--blend-km)
+        │ radiosondes
+  pad   ┘
+```
+
+Only days with both a sounding and MERRA-2 (2005 on) are used. Sample times
+are stored in climatologies built by this version (`SiteClimatology.times`);
+`splice_climatologies(lower, upper, lat, blend_m)` joins any two, e.g. sondes
+below ERA5.
 
 ### Site climatology from radiosondes (IGRA; no account, ~1 minute)
 
@@ -201,9 +269,10 @@ To build them, or rebuild them with a different year range (`--years`):
 ```bash
 uv run openatm igra-build --site blackrock     # Reno NV (72489), ~158 km SW  -> data/clim/blackrock_igra.npz
 uv run openatm igra-build --site spaceport     # Santa Teresa NM (72364), ~127 km S
+uv run openatm igra-build --site far           # Edwards AFB (72381) spliced to Desert Rock/Las Vegas, see below
 ```
 
-The command covers these two sites. For another one, use Python:
+The command covers these sites. For another one, use Python:
 
 ```python
 from openatm import Site, igra
@@ -242,6 +311,34 @@ How it is used:
   atmosphere. The boundary layer at the playa differs; use `SurfaceObservation`
   and a launch-day sounding for that.
 
+#### Spliced stations (FAR)
+
+At the Friends of Amateur Rocketry site (Koehn Dry Lake, CA) the closest sonde
+station, Edwards AFB (49 km), launches irregularly for test support and its
+balloons seldom pass ~20 km: alone it is valid only to ~16 km. The nearest
+station that flies high every day is Las Vegas (249 km), whose IGRA record starts
+in 2010; before that the same NWS launches were at Desert Rock NV (214 km).
+`--site far` therefore splices them:
+
+* Every Edwards sounding with T and wind up to 16 km is paired with the Desert
+  Rock / Las Vegas sounding of the **same 00/12Z synoptic time** (launches up to
+  6 h off-synoptic are paired to the nearest one). 4,081 pairs, 1995–2024,
+  ≥ 99 in every month × hour bin.
+* Below 13 km the sample is Edwards, above 16 km Desert Rock / Las Vegas. In between, T, u, v and q
+  fade over with a cosine weight. From 13 km up, pressure is re-integrated
+  hydrostatically from the Edwards value and density follows from the gas law,
+  so each sample is one hydrostatic column with no pressure jump. Pairing by time
+  keeps bootstrap draws physically consistent across the join.
+* Valid top ≈ 27 km; the sonde → MSIS blend sits at about 21–26 km.
+* Above the band, Las Vegas's winter jet is ~1–3 m/s stronger than at FAR (it is
+  ~0.7° farther north); σ agrees within ~1 m/s.
+
+Change the band with `--blend-km 14-17`, the stations with `--station`/`--upper`
+(`--upper none` gives Edwards alone). From Python:
+`igra.build_spliced_climatology(lower_path, [upper_paths...], site, blend_m=(13e3, 16e3))`.
+The FAR pad elevation in `sites.py` (620 m) is approximate; set the real value
+and rebuild.
+
 Measured σ at the two sites against the parametric defaults, which have no season:
 
 | | Summer (Jun–Aug) | Winter (Dec–Feb) | Default |
@@ -270,7 +367,7 @@ ground ┘  + auxiliary profiles + pad observation, anywhere
 | Species concentrations | ✅ | MSIS species, `Profile.species` |
 | Thermosphere solar/geomagnetic dependence | ✅ | `SpaceWeather` (presets, explicit, historical `from_date`) |
 | Space-weather uncertainty in MC | ✅ | lognormal F10.7/Ap scatter per realization |
-| Site-specific climatology | ✅ | IGRA sonde builder (to ~30 km) or ERA5 builder (to ~48 km), monthly × UTC hour |
+| Site-specific climatology | ✅ | IGRA sonde builder (to ~30 km), ERA5 (to ~48 km) or MERRA-2 (to ~64 km), monthly × UTC hour |
 | Seasonal/diurnal interpolation | ✅ | between mid-months and between hours |
 | Large- + small-scale random perturbations | ✅ | Gauss–Markov, altitude-varying scales |
 | Perturbation scale factors | ✅ | `thermo_scale`, `wind_scale`, `vertical_wind_scale` |
@@ -334,10 +431,13 @@ openatm profile    --time 2027-06-20T15:00Z --out mean.csv --sigmas sig.csv [--c
 openatm profile    --seed 7 --out real7.csv
 openatm mc         -n 1000 --seed 1 --out mc.npz --csv-dir runs/ --dz 50
 openatm trajectory traj.csv --seed 3 --out traj_atm.csv      # columns t_s,lat,lon,alt_m
-openatm igra-build --site blackrock|spaceport [--out clim.npz] [--years 1995-2024] [--station 72489]
-openatm era5-download / era5-build ...
+openatm igra-build --site blackrock|spaceport|far [--out clim.npz] [--years 1995-2024] [--station 72489]
+                   [--upper 72387,72388] [--blend-km 13-16]
+openatm era5-download / era5-build --site far ...
+openatm merra2-download / merra2-build --site far [--years 2005-2024] [--blend-km 50-60]
+openatm clim-splice --site far [--lower far] [--upper far_merra2] [--blend-km 20-25] [--out ...]
 ```
-Options of `profile`, `mc` and `trajectory`: `--time`, `--site blackrock|spaceport`,
+Options of `profile`, `mc` and `trajectory`: `--time`, `--site blackrock|spaceport|far`,
 `--clim <name or .npz>`, `--sounding <UWyo text or .csv>`, `--top-km`,
 `--solar low|moderate|high|storm`, `--f107 --f107a --ap`,
 `--thermo-scale`, `--wind-scale`, `--sampling bootstrap|gaussian|parametric`,
@@ -349,7 +449,7 @@ Options of `profile`, `mc` and `trajectory`: `--time`, `--site blackrock|spacepo
 ```
 openatm/           this folder = the package
   pyproject.toml, uv.lock, README.md
-  data/clim/       built site climatologies (blackrock_igra.npz, spaceport_igra.npz); not in git
+  data/clim/       built site climatologies (blackrock_igra.npz, spaceport_igra.npz, far_igra.npz); not in git
   data/igra/       raw IGRA2 station downloads (only needed to rebuild)
   paths.py         data locations + climatology name lookup
   model.py         Atmosphere, Realization, MonteCarloSet (top level)
@@ -358,6 +458,7 @@ openatm/           this folder = the package
   winds.py         geostrophic upper winds, pluggable wind model
   climatology.py   SiteClimatology (means, sigmas, bootstrap/EOF draws)
   era5.py          ERA5 download + processing
+  merra2.py        MERRA-2 (GEOS) download + processing (shares era5.py's core)
   igra.py          IGRA2 radiosonde download + processing
   perturbations.py Gauss-Markov perturbation fields
   dispersions.py   default sigma / correlation-scale model

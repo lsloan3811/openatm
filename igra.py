@@ -13,9 +13,11 @@ which sondes do not measure).
 
     openatm igra-build --site blackrock     # -> data/clim/blackrock_igra.npz
     openatm igra-build --site spaceport     # -> data/clim/spaceport_igra.npz
+    openatm igra-build --site far           # Edwards AFB below, Desert Rock / Las Vegas above
 
 The command covers the sites in sites.py. For any other site call
-:func:`download` and :func:`build_climatology` with your own ``Site``.
+:func:`download` and :func:`build_climatology` (or :func:`build_spliced_climatology`)
+with your own ``Site``.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from .climatology import CLIM_VARS, SiteClimatology
+from .climatology import CLIM_VARS, SiteClimatology, _complete_up_to, splice_profiles  # noqa: F401
 from .constants import G0, R_UNIVERSAL
 from .era5 import default_alt_grid
 from .geodesy import geometric_from_geopotential, horizontal_distance
@@ -222,17 +224,109 @@ def _synoptic_hour(h):
     return 0 if min(h, 24 - h) <= abs(h - 12) else 12
 
 
+def _synoptic_time(s):
+    """(nominal 00/12Z time the sounding is binned to, that UTC hour), or None.
+
+    Same binning as :func:`_synoptic_hour`; an evening launch binned to 00Z
+    belongs to the next day's 00Z.
+    """
+    h = _synoptic_hour(s["hour"])
+    if h is None:
+        return None
+    try:
+        day = np.datetime64(f"{s['year']:04d}-{s['month']:02d}-{s['day']:02d}", "h")
+    except ValueError:
+        return None
+    if h == 0 and s["hour"] >= 12:
+        day += np.timedelta64(24, "h")
+    return day + np.timedelta64(h, "h"), h
+
+
+def build_spliced_climatology(lower_path, upper_paths, site, blend_m=(13000.0, 16000.0), years=range(1995, 2025),
+                              alt_grid=None, top_m=36000.0, progress=True) -> SiteClimatology:
+    """Site climatology from a nearby station below, a higher-flying one above.
+
+    For a pad whose closest sonde station rarely gets balloons above ~20 km
+    (e.g. a military range), while a regular NWS station farther away does.
+    Each sounding from ``lower_path`` is paired with the ``upper_paths``
+    sounding of the same 00/12Z synoptic time (they are read in order and a
+    later file wins a tie, so list a station's successor last) and the pair
+    is joined with :func:`splice_profiles`. A pair is kept only if the lower
+    sounding has T and wind all the way to ``blend_m[1]`` and the upper one
+    across the blend band. Because both halves come from the same synoptic
+    situation, bootstrap draws stay physically consistent across the join.
+    """
+    years = list(years)
+    alt_grid = default_alt_grid(site.elevation_m, top_m) if alt_grid is None else np.asarray(alt_grid)
+    z0, z1 = blend_m
+
+    lower, n_lower_read, st = {}, 0, None
+    for s in read_soundings(lower_path, (years[0], years[-1])):
+        n_lower_read += 1
+        key = _synoptic_time(s)
+        if key is None:
+            continue
+        prof = sounding_to_profile(s, alt_grid, s["lat"])
+        if prof is None or not _complete_up_to(prof, alt_grid, z1):
+            continue
+        # two launches binned to one synoptic time: keep the one closest to it
+        lag = abs((s["hour"] - key[1] + 12) % 24 - 12)
+        if key[0] not in lower or lag < lower[key[0]][3]:
+            lower[key[0]] = (s["month"], key[1], prof, lag)
+        st = (s["lat"], s["lon"])
+    if not lower:
+        raise ValueError(f"no soundings in {lower_path} reach {z1 / 1e3:.1f} km with T and wind")
+
+    upper, up_st = {}, {}
+    for path in upper_paths:
+        for s in read_soundings(path, (years[0], years[-1])):
+            key = _synoptic_time(s)
+            if key is None or key[0] not in lower:
+                continue
+            prof = sounding_to_profile(s, alt_grid, s["lat"])
+            if prof is None or not _complete_up_to(prof, alt_grid, z1, z0):
+                continue
+            upper[key[0]] = prof
+            up_st[os.path.basename(str(path)).split("-")[0]] = (s["lat"], s["lon"])
+    if progress:
+        print(f"  {len(lower)} lower soundings reach {z1 / 1e3:.1f} km, {len(upper)} of them have an upper partner",
+              flush=True)
+
+    acc, tacc = defaultdict(list), defaultdict(list)
+    for t, (month, h, prof, lag) in sorted(lower.items()):
+        if t in upper:
+            acc[(month, h)].append(splice_profiles(prof, upper[t], alt_grid, site.lat, blend_m))
+            tacc[(month, h)].append(t)
+    if not acc:
+        raise ValueError("no lower/upper sounding pairs")
+    samples = {k: np.stack(v) for k, v in acc.items()}
+    n_used = sum(v.shape[0] for v in samples.values())
+
+    km = lambda ll: round(float(horizontal_distance(site.lat, site.lon, *ll)) / 1e3, 1)  # noqa: E731
+    sid = os.path.basename(str(lower_path)).split("-")[0]
+    meta = dict(
+        source=f"IGRA2 {sid} spliced to {'/'.join(up_st)} above {z0 / 1e3:g}-{z1 / 1e3:g} km",
+        site=site.name, station=sid, station_lat=st[0], station_lon=st[1], station_distance_km=km(st),
+        upper_stations={k: dict(lat=v[0], lon=v[1], distance_km=km(v)) for k, v in up_st.items()},
+        blend_m=[float(z0), float(z1)], years=f"{years[0]}-{years[-1]}",
+        soundings_read=n_lower_read, soundings_used=n_used,
+    )
+    times = {k: np.array(v, dtype="datetime64[h]") for k, v in tacc.items()}
+    return SiteClimatology(alt_grid, np.array(sorted({h for _, h in samples})), samples, meta, times)
+
+
 def build_climatology(path, site, years=range(1995, 2025), alt_grid=None, min_top_m=15000.0,
                       top_m=36000.0, progress=True) -> SiteClimatology:
     alt_grid = default_alt_grid(site.elevation_m, top_m) if alt_grid is None else np.asarray(alt_grid)
-    acc = defaultdict(list)
+    acc, tacc = defaultdict(list), defaultdict(list)
     n_read = n_used = 0
     st_lat = st_lon = None
     for s in read_soundings(path, (years[0], years[-1])):
         n_read += 1
-        h = _synoptic_hour(s["hour"])
-        if h is None:
+        key = _synoptic_time(s)
+        if key is None:
             continue
+        h = key[1]
         prof = sounding_to_profile(s, alt_grid, s["lat"])
         if prof is None:
             continue
@@ -240,6 +334,7 @@ def build_climatology(path, site, years=range(1995, 2025), alt_grid=None, min_to
         if not ok_T.any() or alt_grid[ok_T].max() < min_top_m:
             continue
         acc[(s["month"], h)].append(prof)
+        tacc[(s["month"], h)].append(key[0])
         st_lat, st_lon = s["lat"], s["lon"]
         n_used += 1
         if progress and n_used % 2000 == 0:
@@ -252,4 +347,5 @@ def build_climatology(path, site, years=range(1995, 2025), alt_grid=None, min_to
     meta = dict(source=f"IGRA2 {sid}", site=site.name, station=sid, station_lat=st_lat, station_lon=st_lon,
                 station_distance_km=round(dist_km, 1), years=f"{years[0]}-{years[-1]}",
                 soundings_read=n_read, soundings_used=n_used)
-    return SiteClimatology(alt_grid, np.array(sorted({h for _, h in samples})), samples, meta)
+    times = {k: np.array(v, dtype="datetime64[h]") for k, v in tacc.items()}
+    return SiteClimatology(alt_grid, np.array(sorted({h for _, h in samples})), samples, meta, times)

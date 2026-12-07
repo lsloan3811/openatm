@@ -13,7 +13,7 @@ from .model import Atmosphere, MonteCarloSet, Realization
 from .msis import SpaceWeather, msis_profile
 from .paths import CLIM_DIR, DATA_DIR, list_climatologies
 from .profile import Profile
-from .sites import BLACK_ROCK, SITES, SPACEPORT_AMERICA, Site, get_site
+from .sites import BLACK_ROCK, FAR, SITES, SPACEPORT_AMERICA, Site, get_site
 from .table import AtmosphereTable, AtmState
 from .ussa76 import ussa76
 from .winds import GeostrophicMSIS
@@ -36,6 +36,7 @@ __all__ = [
     "Profile",
     "Realization",
     "SPACEPORT_AMERICA",
+    "FAR",
     "ScaleSpec",
     "SITES",
     "Site",

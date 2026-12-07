@@ -41,7 +41,7 @@ def _atm(a):
 
 def _common(p):
     p.add_argument("--time", default="2027-07-15T15:00:00", help="UTC ISO time")
-    p.add_argument("--site", default="blackrock", help="blackrock | spaceport (ignored if --lat given)")
+    p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (ignored if --lat given)")
     p.add_argument("--lat", type=float)
     p.add_argument("--lon", type=float)
     p.add_argument("--elev", type=float, default=0.0, help="ground elevation m (with --lat/--lon)")
@@ -83,7 +83,8 @@ def main(argv=None):
     p.add_argument("--seed", type=int)
     p.add_argument("--out", default="trajectory_atm.csv")
 
-    p = sub.add_parser("era5-download", help="download ERA5 (needs cdsapi + key); Black Rock unless --lat/--lon/--elev given")
+    p = sub.add_parser("era5-download", help="download ERA5 (needs cdsapi + key) for --site, or --lat/--lon/--elev")
+    p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (ignored if --lat given)")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--years", default="1995-2024")
     p.add_argument("--months", default="1-12")
@@ -92,7 +93,8 @@ def main(argv=None):
     p.add_argument("--elev", type=float, default=0.0)
     p.add_argument("--z0", type=float, default=0.03)
 
-    p = sub.add_parser("era5-build", help="build site climatology npz from downloaded ERA5 (same --lat/--lon/--elev)")
+    p = sub.add_parser("era5-build", help="build site climatology npz from downloaded ERA5 (same --site or --lat/--lon/--elev)")
+    p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (ignored if --lat given)")
     p.add_argument("--in-dir", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--lat", type=float)
@@ -100,9 +102,36 @@ def main(argv=None):
     p.add_argument("--elev", type=float, default=0.0)
     p.add_argument("--z0", type=float, default=0.03)
 
+    for name, hlp in (("merra2-download", "download the site's MERRA-2 (GEOS) column (needs a NASA Earthdata login)"),
+                      ("merra2-build", "build a site climatology npz (to ~64 km) from downloaded MERRA-2")):
+        p = sub.add_parser(name, help=hlp)
+        p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (ignored if --lat given)")
+        p.add_argument("--lat", type=float)
+        p.add_argument("--lon", type=float)
+        p.add_argument("--elev", type=float, default=0.0)
+        p.add_argument("--z0", type=float, default=0.03)
+        p.add_argument("--dir", help="monthly MERRA-2 files (default: data/merra2/<site> in the package)")
+        if name == "merra2-download":
+            p.add_argument("--years", default="2005-2024", help="default 2005-2024 (MLS assimilated from Aug 2004)")
+            p.add_argument("--months", default="1-12")
+            p.add_argument("--workers", type=int, default=16, help="parallel requests (default 16)")
+        else:
+            p.add_argument("--out", help="output .npz (default: data/clim/<site>_merra2.npz in the package)")
+            p.add_argument("--blend-km", default="50-60", help="default climatology -> MSIS blend stored in the file")
+
+    p = sub.add_parser("clim-splice", help="join two climatologies day by day, e.g. radiosondes below MERRA-2")
+    p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (sets the defaults below)")
+    p.add_argument("--lower", help="lower climatology name or .npz (default: <site>, its radiosonde climatology)")
+    p.add_argument("--upper", help="upper climatology name or .npz (default: <site>_merra2)")
+    p.add_argument("--blend-km", default="20-25", help="splice band, km MSL (default 20-25)")
+    p.add_argument("--out", help="output .npz (default: data/clim/<site>_sonde_merra2.npz in the package)")
+
     p = sub.add_parser("igra-build", help="build a radiosonde site climatology from NOAA IGRA (no account)")
-    p.add_argument("--site", default="blackrock", help="blackrock | spaceport (sets pad + default station)")
+    p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (sets pad + default station)")
     p.add_argument("--station", help="WMO or IGRA id (default: the site's nearest sonde station)")
+    p.add_argument("--upper", help="comma-separated stations spliced in above --station (default: the site's, if any;"
+                                   " 'none' to use --station alone)")
+    p.add_argument("--blend-km", default="13-16", help="splice band, km MSL (with --upper), default 13-16")
     p.add_argument("--years", default="1995-2024")
     p.add_argument("--data-dir", help="raw IGRA download dir (default: data/igra in the package)")
     p.add_argument("--out", help="output .npz (default: data/clim/<site>_igra.npz in the package)")
@@ -148,6 +177,42 @@ def main(argv=None):
         clim = build_climatology(a.in_dir, _site(a))
         clim.save(a.out)
         print(f"wrote {a.out}: bins={len(clim.samples)} top={clim.top_alt / 1e3:.1f} km")
+    elif a.cmd in ("merra2-download", "merra2-build"):
+        from . import merra2
+        from .paths import CLIM_DIR, MERRA2_DIR
+
+        site = _site(a)
+        from .sites import SITES
+
+        key = next(k for k, s in SITES.items() if s == site) if a.lat is None else f"custom_{a.lat:g}_{a.lon:g}"
+        d = a.dir or str(MERRA2_DIR / key)
+        if a.cmd == "merra2-download":
+            merra2.download(site, d, rng(a.years), rng(a.months), workers=a.workers)
+            print(f"MERRA-2 columns in {d}")
+        else:
+            clim = merra2.build_climatology(d, site, blend_km=tuple(float(x) for x in a.blend_km.split("-")))
+            if a.out is None:
+                CLIM_DIR.mkdir(parents=True, exist_ok=True)
+                a.out = str(CLIM_DIR / f"{key}_merra2.npz")
+            clim.save(a.out)
+            print(f"wrote {a.out}: {clim.meta['profiles']} profiles ({clim.meta['years']}), "
+                  f"valid to {clim.top_alt / 1e3:.1f} km, MSIS blend {a.blend_km} km")
+    elif a.cmd == "clim-splice":
+        from .climatology import SiteClimatology, splice_climatologies
+        from .paths import CLIM_DIR
+        from .sites import SITES
+
+        site = get_site(a.site)
+        key = next(k for k, s in SITES.items() if s == site)
+        lower = SiteClimatology.load(a.lower or key)
+        upper = SiteClimatology.load(a.upper or f"{key}_merra2")
+        band = tuple(float(x) * 1e3 for x in a.blend_km.split("-"))
+        clim = splice_climatologies(lower, upper, site.lat, band)
+        out = a.out or str(CLIM_DIR / f"{key}_sonde_merra2.npz")
+        clim.save(out)
+        m = clim.meta
+        print(f"wrote {out}: {m['soundings_used']} of {m['lower_samples']} lower samples paired ({m['years']}), "
+              f"splice {a.blend_km} km, valid to {clim.top_alt / 1e3:.1f} km, MSIS blend {m.get('blend_km')} km")
     elif a.cmd == "igra-build":
         from . import igra
         from .paths import CLIM_DIR, IGRA_DIR
@@ -157,7 +222,16 @@ def main(argv=None):
         station = a.station or site.raob_station
         path = igra.download(station, a.data_dir or IGRA_DIR)
         print(f"station {igra.igra_id(station)} -> {path}")
-        clim = igra.build_climatology(path, site, rng(a.years))
+        upper = site.raob_upper if a.upper is None and not a.station else ()
+        if a.upper and a.upper.lower() != "none":
+            upper = tuple(a.upper.split(","))
+        if upper:
+            up_paths = [igra.download(u, a.data_dir or IGRA_DIR) for u in upper]
+            print(f"upper stations {', '.join(igra.igra_id(u) for u in upper)}")
+            band = tuple(float(x) * 1e3 for x in a.blend_km.split("-"))
+            clim = igra.build_spliced_climatology(path, up_paths, site, band, rng(a.years))
+        else:
+            clim = igra.build_climatology(path, site, rng(a.years))
         if a.out is None:
             key = next(k for k, s in SITES.items() if s == site)
             CLIM_DIR.mkdir(parents=True, exist_ok=True)
@@ -166,6 +240,8 @@ def main(argv=None):
         m = clim.meta
         print(f"wrote {a.out}: {m['soundings_used']} soundings ({m['years']}), station {m['station_distance_km']} km "
               f"from pad, valid to {clim.top_alt / 1e3:.1f} km")
+        for sid, u in m.get("upper_stations", {}).items():
+            print(f"  above {m['blend_m'][0] / 1e3:g}-{m['blend_m'][1] / 1e3:g} km: {sid}, {u['distance_km']} km from pad")
 
 
 if __name__ == "__main__":

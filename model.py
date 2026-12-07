@@ -156,7 +156,9 @@ class Atmosphere:
     auxiliary_profiles  : soundings / forecasts, applied in order
     surface_obs         : pad weather, applied last so that it wins near the ground
     upper_wind_model    : callable (time, lat, lon, alt_m) -> (u, v); default geostrophic
-    blend_km            : climatology -> MSIS blend, lowered if the climatology ends below it
+    blend_km            : climatology -> MSIS blend, lowered if the climatology ends below it.
+                          Default: the climatology's own ``meta["blend_km"]`` if it has one
+                          (MERRA-2: 50-60 km), else 35-45 km
     top_km, dz_m        : grid top, and grid spacing above 3 km AGL
     thermo_scale, wind_scale, vertical_wind_scale : multipliers on the dispersions
     sampling            : "bootstrap", "gaussian" (much slower per realization) or
@@ -178,7 +180,7 @@ class Atmosphere:
         auxiliary_profiles: tuple[AuxiliaryProfile, ...] = (),
         surface_obs: SurfaceObservation | None = None,
         upper_wind_model=None,
-        blend_km: tuple[float, float] = (35.0, 45.0),
+        blend_km: tuple[float, float] | None = None,
         top_km: float = 200.0,
         dz_m: float = 100.0,
         msis_version: float = 2.1,
@@ -211,6 +213,8 @@ class Atmosphere:
         self.month, self.day = t.month, t.day + t.hour / 24.0
         self.hour = t.hour + t.minute / 60.0
 
+        if blend_km is None:
+            blend_km = tuple((self.clim.meta if self.clim is not None else {}).get("blend_km", (35.0, 45.0)))
         z1, z2 = blend_km[0] * 1e3, blend_km[1] * 1e3
         if self.clim is not None:
             ctop = self.clim.top_alt

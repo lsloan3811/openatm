@@ -19,6 +19,10 @@ era5 = [
     "xarray>=2024.1",
     "netcdf4>=1.6",
 ]
+merra2 = [
+    "requests>=2.31",
+    "netcdf4>=1.6",
+]
 plot = [
     "matplotlib>=3.11.2",
 ]
@@ -34,7 +38,7 @@ build-backend = "hatchling.build"
 # and ship only the modules + built climatologies (never tests, tools, ...).
 [tool.hatch.build.targets.wheel]
 only-include = ["__init__.py", "auxiliary.py", "boundary_layer.py", "cli.py", "climatology.py", "constants.py",
-                "dispersions.py", "era5.py", "geodesy.py", "gusts.py", "igra.py", "model.py", "msis.py", "paths.py",
+                "dispersions.py", "era5.py", "geodesy.py", "gusts.py", "igra.py", "merra2.py", "model.py", "msis.py", "paths.py",
                 "perturbations.py", "profile.py", "py.typed", "sites.py", "sounding.py", "table.py", "thermo.py",
                 "ussa76.py", "winds.py", "data/clim"]
 artifacts = ["data/clim/*.npz"]  # git-ignored, but shipped

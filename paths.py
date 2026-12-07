@@ -2,6 +2,7 @@
 
     data/clim/   built site climatologies (<site>_igra.npz, <site>_era5.npz)
     data/igra/   raw IGRA2 station downloads (inputs to ``openatm igra-build``)
+    data/merra2/ per-site MERRA-2 monthly columns (inputs to ``openatm merra2-build``)
 
 Large and regenerable, so not in git: the release wheel includes data/clim (not the
 raw IGRA files); from a git checkout or install, run ``openatm igra-build``.
@@ -15,6 +16,7 @@ from pathlib import Path
 DATA_DIR = Path(__file__).resolve().parent / "data"
 CLIM_DIR = DATA_DIR / "clim"
 IGRA_DIR = DATA_DIR / "igra"
+MERRA2_DIR = DATA_DIR / "merra2"
 
 
 def resolve_climatology(name: str | os.PathLike) -> Path:

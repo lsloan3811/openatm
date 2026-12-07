@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .constants import R_UNIVERSAL
+from .geodesy import normal_gravity
 from .profile import Profile
 from .thermo import moist_molar_mass
 
@@ -43,12 +44,18 @@ class SiteClimatology:
     hours: np.ndarray  # UTC hours present, e.g. [0, 6, 12, 18]
     samples: dict[tuple[int, int], np.ndarray]  # (month, hour) -> (n, nz, nvar) float32
     meta: dict = field(default_factory=dict)
+    # (month, hour) -> (n,) datetime64[h] valid time of each sample (synoptic time for
+    # sondes); lets two climatologies be joined day by day (splice_climatologies).
+    # Empty for files built before times were stored.
+    times: dict[tuple[int, int], np.ndarray] = field(default_factory=dict)
 
     # ------------------------------------------------------------------ io
     def save(self, path):
         arrays = {"alt": self.alt, "hours": self.hours}
         for (m, h), a in self.samples.items():
             arrays[f"s_{m:02d}_{h:02d}"] = a.astype(np.float32)
+        for (m, h), t in self.times.items():
+            arrays[f"t_{m:02d}_{h:02d}"] = np.asarray(t).astype("datetime64[h]").astype(np.int64)
         arrays["meta"] = np.array(json.dumps(self.meta))
         np.savez_compressed(path, **arrays)
 
@@ -58,13 +65,16 @@ class SiteClimatology:
         from .paths import resolve_climatology
 
         z = np.load(resolve_climatology(path), allow_pickle=False)
-        samples = {}
+        samples, times = {}, {}
         for k in z.files:
-            if k.startswith("s_"):
-                _, m, h = k.split("_")
-                samples[(int(m), int(h))] = z[k]
+            if k.startswith(("s_", "t_")):
+                kind, m, h = k.split("_")
+                if kind == "s":
+                    samples[(int(m), int(h))] = z[k]
+                else:
+                    times[(int(m), int(h))] = z[k].astype("datetime64[h]")
         meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
-        return cls(z["alt"], z["hours"], samples, meta)
+        return cls(z["alt"], z["hours"], samples, meta, times)
 
     # ------------------------------------------------------------------ stats
     # fraction of a bin's samples that must carry T, u and v for a level to count as
@@ -153,7 +163,7 @@ class SiteClimatology:
         x, y = a[..., CLIM_VARS.index("lnrho")], a[..., CLIM_VARS.index("T")]
         both = np.isfinite(x) & np.isfinite(y)
         x, y = np.where(both, x, np.nan), np.where(both, y, np.nan)
-        with np.errstate(invalid="ignore"):
+        with np.errstate(invalid="ignore"), _quiet_nan_warnings():
             x = x - np.nanmean(x, 0)
             y = y - np.nanmean(y, 0)
             return np.nanmean(x * y, 0) / (np.nanstd(x, 0) * np.nanstd(y, 0) + 1e-30)
@@ -235,3 +245,118 @@ class SiteClimatology:
             alt=alt, T=T, p=p, rho=rho, u=m[:, iv("u")], v=m[:, iv("v")], w=m[:, iv("w")], q=q, M=M,
             lat=lat, lon=lon, meta={"source": self.meta.get("source", "site climatology")},
         )
+
+
+# ---------------------------------------------------------------------------- splicing
+def splice_profiles(lower, upper, alt, lat, blend_m):
+    """Join two gridded soundings (CLIM_VARS columns) into one profile.
+
+    ``lower`` is used below ``blend_m[0]`` and ``upper`` above ``blend_m[1]``.
+    In between, T, u, v and q fade from one to the other with a cosine weight.
+    From ``blend_m[0]`` upward, pressure is integrated hydrostatically from
+    ``lower``'s value and density follows from the gas law, so the result is a
+    single hydrostatic column with no jump in p. Vertical wind is left as in
+    ``lower`` (sondes do not measure it).
+    """
+    iv = CLIM_VARS.index
+    alt = np.asarray(alt, dtype=float)
+    z0, z1 = blend_m
+    w = np.clip((alt - z0) / (z1 - z0), 0.0, 1.0)
+    w = 0.5 - 0.5 * np.cos(np.pi * w)  # weight of ``upper``
+    out = np.array(lower, dtype=float)
+    lo_band, hi_band = alt <= z0, alt >= z1
+    for k in ("T", "u", "v", "q"):
+        a, b = lower[:, iv(k)].astype(float), upper[:, iv(k)].astype(float)
+        aa, bb = np.where(np.isfinite(a), a, b), np.where(np.isfinite(b), b, a)
+        out[:, iv(k)] = np.where(lo_band, a, np.where(hi_band, b, (1 - w) * aa + w * bb))
+
+    i0 = int(np.nonzero(lo_band)[0][-1])
+    T, q = out[:, iv("T")], np.nan_to_num(out[:, iv("q")])
+    M = moist_molar_mass(q)
+    k_hyd = normal_gravity(lat, alt) * M / (R_UNIVERSAL * T)  # -d ln p / dz
+    lnp = out[:, iv("lnp")]
+    for i in range(i0, alt.size - 1):
+        lnp[i + 1] = lnp[i] - 0.5 * (k_hyd[i] + k_hyd[i + 1]) * (alt[i + 1] - alt[i])  # NaN once T ends
+    up = slice(i0, None)
+    out[up, iv("lnp")] = lnp[up]
+    out[up, iv("lnrho")] = lnp[up] + np.log(M[up]) - np.log(R_UNIVERSAL * T[up])
+    return out.astype(np.float32)
+
+
+def _complete_up_to(prof, alt, z_top, z_bottom=-np.inf):
+    """True if T, u and v are present at every grid level in [z_bottom, z_top]."""
+    iv = CLIM_VARS.index
+    sel = (alt >= z_bottom) & (alt <= z_top)
+    return bool(np.all(np.isfinite(prof[sel][:, [iv("T"), iv("u"), iv("v")]])))
+
+
+def _on_grid(a, src_alt, alt):
+    """Samples (n, nz_src, nvar) on ``alt``: NaN-padded if ``src_alt`` is a prefix
+    of ``alt`` (the usual case, same default grid), else interpolated level by level."""
+    src_alt = np.asarray(src_alt, dtype=float)
+    if src_alt.size <= alt.size and np.allclose(src_alt, alt[: src_alt.size]):
+        out = np.full((a.shape[0], alt.size, a.shape[2]), np.nan, dtype=np.float32)
+        out[:, : src_alt.size] = a
+        return out
+    out = np.full((a.shape[0], alt.size, a.shape[2]), np.nan, dtype=np.float32)
+    for i in range(a.shape[0]):
+        for k in range(a.shape[2]):
+            ok = np.isfinite(a[i, :, k])
+            if ok.sum() >= 2:
+                out[i, :, k] = np.interp(alt, src_alt[ok], a[i, ok, k], left=np.nan, right=np.nan)
+    return out
+
+
+def splice_climatologies(lower: SiteClimatology, upper: SiteClimatology, lat: float,
+                         blend_m=(20000.0, 25000.0)) -> SiteClimatology:
+    """Join two climatologies day by day: ``lower`` below the band, ``upper`` above.
+
+    E.g. radiosondes (real wind shear, but balloons burst ~25-35 km) below a
+    reanalysis that reaches ~64 km. Every ``lower`` sample is paired with the
+    ``upper`` sample of the same valid time (both need stored ``times``) and
+    joined with :func:`splice_profiles`, so each result is one real day's
+    column and bootstrap draws stay consistent across the join. A pair is
+    kept if ``lower`` has T and wind up to ``blend_m[1]`` and ``upper`` across
+    the band. Result: ``lower``'s month x hour bins on ``upper``'s (taller)
+    grid; ``upper``'s ``meta["blend_km"]`` (its MSIS blend) is carried over.
+    """
+    if not lower.times or not upper.times:
+        raise ValueError("both climatologies need sample times: rebuild them with this version "
+                         "(igra-build / merra2-build / era5-build)")
+    alt = np.asarray(upper.alt, dtype=float)
+    z0, z1 = blend_m
+    index = {}
+    for key, ts in upper.times.items():
+        for i, t in enumerate(ts):
+            index[t] = (key, i)
+    samples, times = {}, {}
+    n_lower = n_paired = 0
+    for key, a in lower.samples.items():
+        lo = _on_grid(a, lower.alt, alt)
+        out, tout = [], []
+        for i, t in enumerate(lower.times[key]):
+            n_lower += 1
+            hit = index.get(t)
+            if hit is None or not _complete_up_to(lo[i], alt, z1):
+                continue
+            up = upper.samples[hit[0]][hit[1]]
+            if not _complete_up_to(up, alt, z1, z0):
+                continue
+            out.append(splice_profiles(lo[i], up, alt, lat, blend_m))
+            tout.append(t)
+        if out:
+            samples[key], times[key] = np.stack(out), np.array(tout, dtype="datetime64[h]")
+            n_paired += len(out)
+    if not samples:
+        raise ValueError("no lower/upper samples share a valid time")
+    yrs = sorted({int(str(t)[:4]) for ts in times.values() for t in ts})
+    meta = dict(
+        source=f"{lower.meta.get('source', 'lower')} | spliced {z0 / 1e3:g}-{z1 / 1e3:g} km | "
+               f"{upper.meta.get('source', 'upper')}",
+        site=lower.meta.get("site", upper.meta.get("site")), blend_m=[float(z0), float(z1)],
+        years=f"{yrs[0]}-{yrs[-1]}", lower_samples=n_lower, soundings_used=n_paired,
+        lower_meta=lower.meta, upper_meta=upper.meta,
+    )
+    if "blend_km" in upper.meta:
+        meta["blend_km"] = upper.meta["blend_km"]
+    return SiteClimatology(alt, np.array(sorted({h for _, h in samples})), samples, meta, times)
