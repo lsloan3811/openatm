@@ -1,0 +1,26 @@
+{
+    "blackrock_igra.npz": {
+        "bytes": 72974874,
+        "sha256": "ba84215a45f08382f0111298ef95b1bb5a1574d12a37e26281e0955a2f82416c"
+    },
+    "blackrock_merra2.npz": {
+        "bytes": 327354138,
+        "sha256": "d0c9d2664b0882f26f81709b4666ab482ee9eeed2128995c04254b58905a7842"
+    },
+    "far_igra.npz": {
+        "bytes": 13955767,
+        "sha256": "f8187916dc4ffdf75e1e9a489c1d31fe9d74123feb6e35c44335e7bbea647973"
+    },
+    "far_merra2.npz": {
+        "bytes": 328563713,
+        "sha256": "91d08e70778afd7b7c9e57aaea20294fe7a5458487ec517f7676081ea816cc54"
+    },
+    "spaceport_igra.npz": {
+        "bytes": 74487001,
+        "sha256": "9b8101f342b2a6260b97bab91926ee3a5327b82747ed4582693e7dc5eb29e432"
+    },
+    "spaceport_merra2.npz": {
+        "bytes": 328316723,
+        "sha256": "f8a4faf2dfa83976b9dd60f9b51d10b6110607473c6eee440746debe57885aaf"
+    }
+}

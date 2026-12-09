@@ -1,12 +1,52 @@
 [project]
 name = "openatm"
 version = "0.1.0"
-description = "High-fidelity atmosphere model (mean + Monte Carlo dispersions, 0-200+ km) for trajectory simulation, built only from public models and data."
+description = "High-fidelity atmosphere model for trajectory simulation: mean atmosphere plus Monte Carlo dispersions from the ground to 200+ km, built only from public models and data."
 readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [
     { name = "Luke Sloan" }
 ]
 requires-python = ">=3.11"
+
+keywords = [
+    "atmosphere",
+    "atmospheric-model",
+    "standard-atmosphere",
+    "nrlmsis",
+    "msis",
+    "monte-carlo",
+    "dispersions",
+    "winds",
+    "turbulence",
+    "radiosonde",
+    "reanalysis",
+    "merra-2",
+    "era5",
+    "trajectory-simulation",
+    "6dof",
+    "rocketry",
+    "aerospace",
+]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "Intended Audience :: Developers",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+
 dependencies = [
     "numpy>=1.26",
     "pymsis>=0.10",
@@ -23,26 +63,47 @@ merra2 = [
     "requests>=2.31",
     "netcdf4>=1.6",
 ]
-plot = [
-    "matplotlib>=3.11.2",
+examples = [
+    "matplotlib>=3.8",
 ]
+
+[project.urls]
+Homepage = "https://github.com/lsloan3811/openatm"
+Repository = "https://github.com/lsloan3811/openatm"
+Issues = "https://github.com/lsloan3811/openatm/issues"
+Changelog = "https://github.com/lsloan3811/openatm/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/lsloan3811/openatm#readme"
+PyPI = "https://pypi.org/project/openatm/"
 
 [project.scripts]
 openatm = "openatm.cli:main"
 
 [build-system]
-requires = ["hatchling>=1.27"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
 
-# The repo root IS the package: map root files to the `openatm` import name,
-# and ship only the modules + built climatologies (never tests, tools, ...).
-[tool.hatch.build.targets.wheel]
-only-include = ["__init__.py", "auxiliary.py", "boundary_layer.py", "cli.py", "climatology.py", "constants.py",
-                "dispersions.py", "era5.py", "geodesy.py", "gusts.py", "igra.py", "merra2.py", "model.py", "msis.py", "paths.py",
-                "perturbations.py", "profile.py", "py.typed", "sites.py", "sounding.py", "table.py", "thermo.py",
-                "ussa76.py", "winds.py", "data/clim"]
-artifacts = ["data/clim/*.npz"]  # Git LFS files, shipped
-sources = { "" = "openatm" }
-# editable install: put the parent folder on sys.path so this folder imports as `openatm`
-# (the folder must stay named "openatm")
-dev-mode-dirs = [".."]
+# The wheel holds the code only. The site climatologies (14-330 MB each) are
+# over PyPI's 100 MB file limit: they live in Git LFS under data/clim and are
+# downloaded on first use from the GitHub release "data-v1" (see paths.py).
+[tool.uv.build-backend]
+module-name = "openatm"
+source-include = ["CHANGELOG.md", "THIRD_PARTY_LICENSES.md", "examples/**", "tests/**"]
+source-exclude = [".DS_Store", "examples/output", "**/__pycache__"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"examples/*" = ["F403", "F405"]  # examples use `from openatm import *`
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

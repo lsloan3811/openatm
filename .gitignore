@@ -5,6 +5,8 @@ build/
 dist/
 wheels/
 *.egg-info
+.pytest_cache/
+.ruff_cache/
 
 # Virtual environments
 .venv
@@ -13,10 +15,12 @@ wheels/
 *.nc
 *.npz
 era5_*/
-.pytest_cache/
 
 # raw downloads stay out of git; the built climatologies are in Git LFS (.gitattributes)
 data/*
 !data/clim/
 data/clim/*
 !data/clim/*.npz
+
+# example outputs
+examples/output/
