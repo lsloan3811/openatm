@@ -36,7 +36,7 @@ pip3 install openatm
 
 openatm requires Python 3.11 or newer. Its dependencies are `numpy`, `scipy` and `pymsis`.
 
-The site climatologies (14–330 MB each) are too large for PyPI. openatm downloads the one you ask for the first time you use it, checks its SHA-256 hash, and keeps it in a per-user data folder. See [Site Climatologies](#site-climatologies).
+The site climatologies (14–330 MB each) are too large for PyPI. openatm downloads the one you need (about 330 MB for a launch site's default) the first time you use it, checks its SHA-256 hash, and keeps it in a per-user data folder. See [Site Climatologies](#site-climatologies).
 
 To build your own climatologies from reanalysis data, install the extras:
 
@@ -61,9 +61,21 @@ openatm assembles that from public sources:
 Then it hands the result to the simulation in the form an integrator wants:
 
 ```python
-from openatm import Atmosphere, FAR
+from openatm import Atmosphere
 
-atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far_merra2")
+A = Atmosphere(altitude, latitude, longitude, "2027-07-15T18:00Z", realization=7)
+
+A.pressure       # Pa
+A.temperature    # K
+A.wind_east      # m/s
+```
+
+or, inside an integrator, as a lookup table at one launch site:
+
+```python
+from openatm import AtmosphereModel, FAR
+
+atm = AtmosphereModel(FAR, "2027-07-15T18:00Z", climatology="far")
 
 tbl = atm.realization(seed=7).table()   # one dispersed atmosphere
 s = tbl.scalar(35_000.0)                # altitude in m MSL; a few microseconds
@@ -79,15 +91,16 @@ print(s.wind_enu)         # (east, north, up) m/s
 
 | Need                                                  | Use                                          |
 | ----------------------------------------------------- | -------------------------------------------- |
-| Mean atmosphere and sigmas at a site and time         | `Atmosphere`                                 |
-| One dispersed atmosphere                              | `Atmosphere.realization(seed)` → `Realization` |
-| Many dispersed atmospheres                            | `Atmosphere.monte_carlo(n)` / `realizations(n)` |
+| Properties at given altitudes, latitudes, longitudes and time | `Atmosphere`                        |
+| Mean atmosphere and sigmas at a site and time         | `AtmosphereModel`                                 |
+| One dispersed atmosphere                              | `AtmosphereModel.realization(seed)` → `Realization` |
+| Many dispersed atmospheres                            | `AtmosphereModel.monte_carlo(n)` / `realizations(n)` |
 | Fast lookup, one run at a time                        | `AtmosphereTable`                            |
 | Fast lookup, all runs stepped together (vectorised)   | `AtmosphereStack`                            |
-| Atmosphere that varies along a 3-D path and in time   | `Atmosphere.trajectory(seed)` → `TrajectoryAtmosphere` |
+| Atmosphere that varies along a 3-D path and in time   | `AtmosphereModel.trajectory(seed)` → `TrajectoryAtmosphere` |
 | The state returned by every lookup                    | `AtmState`                                   |
 | A vertical profile (arrays vs altitude)               | `Profile`                                    |
-| A launch site                                         | `Site`, `get_site`                           |
+| A launch site                                         | `Site`, `get_site`, `nearest_site`           |
 | Solar / geomagnetic activity                          | `SpaceWeather`                               |
 | A launch-day sounding or forecast                     | `AuxiliaryProfile` (+ `openatm.sounding`)    |
 | Pad weather station readings                          | `SurfaceObservation`                         |
@@ -101,13 +114,13 @@ print(s.wind_enu)         # (east, north, up) m/s
 ## Main Imports
 
 ```python
-from openatm import Atmosphere
+from openatm import Atmosphere, AtmosphereModel
 from openatm import AtmosphereTable, AtmosphereStack, AtmState
 from openatm import Profile, Site, SpaceWeather
 from openatm import AuxiliaryProfile, SurfaceObservation
 from openatm import DrydenGenerator
 
-from openatm import FAR, BLACK_ROCK, SPACEPORT_AMERICA, get_site
+from openatm import FAR, BLACK_ROCK, SPACEPORT_AMERICA, get_site, nearest_site
 ```
 
 Discovery helpers:
@@ -116,7 +129,7 @@ Discovery helpers:
 from openatm import list_sites, list_climatologies, published_climatologies
 
 print(list_sites())               # ['blackrock', 'far', 'spaceport']
-print(published_climatologies())  # ['blackrock_igra', 'blackrock_merra2', 'far_igra', ...]
+print(published_climatologies())  # ['blackrock', 'blackrock_igra', 'far', ...]
 print(list_climatologies())       # the ones already on disk
 ```
 
@@ -124,16 +137,45 @@ print(list_climatologies())       # the ones already on disk
 
 # Quick Start
 
+## Atmosphere at Any Point
+
+```python
+import numpy as np
+from openatm import Atmosphere
+
+altitude = np.arange(0.0, 150_001.0, 100.0)      # m MSL
+latitude = np.array([40.2, 40.87, 41.5])         # deg
+longitude = np.array([-120.0, -119.06, -118.2])  # deg
+
+A = Atmosphere(altitude, latitude, longitude, "2027-05-27T15:00Z")
+A.pressure.shape     # (1501, 3, 3): altitude, latitude, longitude
+A.climatology        # 'blackrock', the closest launch site
+
+A = Atmosphere(altitude, latitude, longitude, "2027-05-27T15:00Z", realization=7)
+A.temperature        # dispersed atmosphere number 7
+
+Atmosphere(12_000.0, 40.87, -119.06, "2027-05-27T15:00Z").density    # three numbers give one value
+```
+
+* `realization=None` is the mean. The same number always gives the same atmosphere, whatever points are asked for (without a climatology, pass `site=` to fix the reference point).
+* The climatology is that of the closest built-in launch site (`nearest_site(lat, lon)`). `climatology="far"` picks one yourself, and `climatology=None` uses NRLMSIS with generic dispersions. A climatology describes one site, so openatm warns when a point is more than 250 km from it.
+* The mean varies with latitude and longitude only where it comes from NRLMSIS. Inside the climatology it is the same everywhere; a realization's perturbations still change with distance from the site, equally in every direction.
+* Each call evaluates the whole model. Inside an integrator, use a lookup table or interpolate a grid.
+
+The sections below use `AtmosphereModel`, the model for one launch site that `Atmosphere` is built on.
+
+---
+
 ## Mean Atmosphere
 
 ```python
-from openatm import Atmosphere, FAR, SpaceWeather
+from openatm import AtmosphereModel, FAR, SpaceWeather
 
-atm = Atmosphere(
+atm = AtmosphereModel(
     FAR,
     "2027-07-15T18:00Z",                            # UTC
     space_weather=SpaceWeather.preset("moderate"),
-    climatology="far",                              # FAR's radiosonde climatology
+    climatology="far",                              # FAR's MERRA-2 climatology
 )
 
 mean = atm.mean_profile()    # Profile: alt, T, p, rho, u, v, w, q, M, gamma, species
@@ -240,7 +282,7 @@ from openatm.sounding import fetch_wyoming, parse_wyoming_text
 # Edwards AFB 12Z sounding (a sounding that has already flown: 00Z or 12Z)
 sonde = parse_wyoming_text(fetch_wyoming(72381, "2027-07-15T12:00Z"))
 
-atm = Atmosphere(
+atm = AtmosphereModel(
     FAR,
     "2027-07-15T18:00Z",
     climatology="far",
@@ -257,7 +299,7 @@ atm = Atmosphere(
 
 ## Turbulence and Gusts
 
-`Atmosphere` does not add turbulence: its smallest perturbations have vertical scales of ~0.5 km. Add shorter gusts in the simulation:
+`AtmosphereModel` does not add turbulence: its smallest perturbations have vertical scales of ~0.5 km. Add shorter gusts in the simulation:
 
 ```python
 from openatm import DrydenGenerator, one_minus_cosine_gust
@@ -274,17 +316,45 @@ ug, vg, wg = gen.step(dt, airspeed, alt_agl)      # m/s: along, lateral, vertica
 
 ## `Atmosphere`
 
+The atmosphere at the altitudes, latitudes, longitudes and time you give it.
+
+```python
+Atmosphere(
+    altitude,                        # m MSL: a number or 1-D array
+    latitude,                        # deg
+    longitude,                       # deg
+    time,                            # UTC
+    realization=None,                # None: the mean; 0, 1, 2, ...: a dispersed atmosphere
+    *,
+    climatology="nearest",           # or a name ("far", "far_igra"), .npz path, SiteClimatology, or None
+    space_weather=None,              # default SpaceWeather.preset("moderate")
+    site=None,                       # reference point and ground altitude; default the climatology's site
+    **options,                       # anything else AtmosphereModel takes: top_km, sampling, surface_obs, ...
+)
+```
+
+Attributes, each shaped (altitude, latitude, longitude); a number instead of an array drops that axis:
+
+* `pressure`, `temperature`, `density`, `speed_of_sound`, `dynamic_viscosity`
+* `wind_east`, `wind_north`, `wind_up`
+* `molar_mass`, `specific_heat_ratio`, `specific_humidity`, `mean_free_path`
+* `climatology`, `site`, `space_weather`: what was used
+
+---
+
+## `AtmosphereModel`
+
 One site at one time: the mean atmosphere, its dispersions, and the realizations drawn from them.
 
 ### Constructor
 
 ```python
-Atmosphere(
+AtmosphereModel(
     site=BLACK_ROCK,
     time="2027-07-15T15:00:00",
     *,
     space_weather=None,              # default SpaceWeather.preset("moderate")
-    climatology=None,                # name ("far", "far_merra2"), .npz path, or SiteClimatology
+    climatology=None,                # name ("far", "far_igra"), .npz path, or SiteClimatology
     dispersion=None,                 # DispersionModel used where the climatology has no data
     auxiliary_profiles=(),
     surface_obs=None,
@@ -464,10 +534,11 @@ prof.to_csv(path)
 ## `Site`
 
 ```python
-from openatm import Site, get_site, FAR
+from openatm import Site, get_site, nearest_site, FAR
 
 pad = Site("My pad", lat=39.0, lon=-118.5, elevation_m=1250.0, z0_m=0.03)
 get_site("Spaceport America")   # case, spaces, - and _ are ignored
+nearest_site(40.9, -119.1)      # 'blackrock'
 ```
 
 | Name          | Constant            | Position                  | Elevation | Radiosonde station                           |
@@ -507,26 +578,26 @@ Without a climatology, the lower atmosphere is NRLMSIS's zonal climatology with 
 
 | Name                | Source                         | Valid to   | Size    |
 | ------------------- | ------------------------------ | ---------- | ------- |
+| `blackrock`         | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 327 MB  |
+| `spaceport`         | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 328 MB  |
+| `far`               | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 329 MB  |
 | `blackrock_igra`    | radiosondes, Reno NV           | ~29 km     | 73 MB   |
 | `spaceport_igra`    | radiosondes, Santa Teresa NM   | ~31 km     | 74 MB   |
 | `far_igra`          | radiosondes, Edwards + Las Vegas | ~27 km   | 14 MB   |
-| `blackrock_merra2`  | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 327 MB  |
-| `spaceport_merra2`  | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 328 MB  |
-| `far_merra2`        | MERRA-2 reanalysis, 2005–2024  | ~62–63 km  | 329 MB  |
 
-Refer to one by name; a site name alone means its radiosonde climatology:
+Refer to one by name; a site name alone means its MERRA-2 climatology:
 
 ```python
-Atmosphere(FAR, time, climatology="far")          # far_igra
-Atmosphere(FAR, time, climatology="far_merra2")   # MSIS blend 50-60 km
-Atmosphere(FAR, time, climatology="my_build.npz") # any file
+AtmosphereModel(FAR, time, climatology="far")          # MERRA-2, MSIS blend 50-60 km
+AtmosphereModel(FAR, time, climatology="far_igra")     # radiosondes
+AtmosphereModel(FAR, time, climatology="my_build.npz") # any file
 ```
 
 The first use downloads the file from the project's GitHub release, verifies it, and keeps it. To download ahead of time, or to see what is on disk:
 
 ```bash
 openatm data list
-openatm data download far far_merra2     # or: all
+openatm data download far far_igra       # or: all
 openatm data path
 ```
 
@@ -587,7 +658,7 @@ One-time setup: a free [NASA Earthdata](https://urs.earthdata.nasa.gov) account 
 ```bash
 pip3 install "openatm[merra2]"
 openatm merra2-download --site far     # one small file per month, resumable
-openatm merra2-build    --site far     # -> <data>/clim/far_merra2.npz, MSIS blend 50-60 km
+openatm merra2-build    --site far     # -> <data>/clim/far.npz, MSIS blend 50-60 km
 ```
 
 Only the 2 × 2 grid columns around the pad are fetched through Earthdata Cloud OPeNDAP (a few kB per day), bilinearly interpolated to the pad. The 0.5° × 0.625° grid smooths the boundary layer; use `SurfaceObservation` for the pad.
@@ -662,7 +733,7 @@ openatm data list | download <names|all> | path
 openatm igra-build    --site blackrock|spaceport|far [--years 1995-2024] [--station ID] [--upper IDs] [--blend-km 13-16]
 openatm merra2-download / merra2-build --site far [--years 2005-2024] [--blend-km 50-60]
 openatm era5-download / era5-build --site far ...
-openatm clim-splice   --site far [--lower far] [--upper far_merra2] [--blend-km 20-25]
+openatm clim-splice   --site far [--lower far_igra] [--upper far] [--blend-km 20-25]
 ```
 
 Options of `profile`, `mc` and `trajectory`: `--time`, `--site`, `--clim <name or .npz>`, `--sounding <UWyo text or .csv>`, `--top-km`, `--solar low|moderate|high|storm`, `--f107 --f107a --ap`, `--thermo-scale`, `--wind-scale`, `--sampling bootstrap|gaussian|parametric`, `--no-sw-dispersion`, and `--lat --lon --elev --z0` for a custom site. Pad weather (`SurfaceObservation`) is available from Python only.
@@ -721,7 +792,7 @@ Verified during development (`pytest` covers the checks marked †):
 
 # Examples
 
-The [`examples/`](examples) folder has short, runnable scripts:
+The [`examples/`](https://github.com/lsloan3811/openatm/tree/main/examples) folder has short, runnable scripts:
 
 | Script                                   | Shows                                                    |
 | ---------------------------------------- | -------------------------------------------------------- |
@@ -734,6 +805,7 @@ The [`examples/`](examples) folder has short, runnable scripts:
 | `7_gusts.py`                             | Dryden, von Kármán and 1-cos gusts                       |
 | `8_custom_site_and_space_weather.py`     | Your own site; solar activity                            |
 | `9_plot_profiles.py`                     | Mean ± 1σ plot (needs matplotlib)                        |
+| `10_six_dof.py`                          | Atmosphere and wind in a 6-DOF: build once, look up in flight |
 
 ---
 
@@ -754,7 +826,8 @@ From a source checkout, openatm reads and writes `data/` in the repository. `dat
 ```
 openatm/
   src/openatm/         the package
-    model.py           Atmosphere, Realization, MonteCarloSet, TrajectoryAtmosphere
+    atmosphere.py      Atmosphere
+    model.py           AtmosphereModel, Realization, MonteCarloSet, TrajectoryAtmosphere
     table.py           AtmState, AtmosphereTable, AtmosphereStack
     profile.py         Profile
     msis.py            NRLMSIS wrapper, SpaceWeather
@@ -785,10 +858,10 @@ openatm depends on, or uses data from:
 * ECMWF ERA5, distributed by the Copernicus Climate Change Service
 * NumPy and SciPy
 
-See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+See [`THIRD_PARTY_LICENSES.md`](https://github.com/lsloan3811/openatm/blob/main/THIRD_PARTY_LICENSES.md).
 
 ---
 
 # License
 
-openatm is released under the GNU General Public License v3.0. See [`LICENSE`](LICENSE).
+openatm is released under the GNU General Public License v3.0. See [`LICENSE`](https://github.com/lsloan3811/openatm/blob/main/LICENSE).

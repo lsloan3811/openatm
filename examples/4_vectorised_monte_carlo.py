@@ -19,7 +19,7 @@ import numpy as np
 from openatm import *
 
 
-atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far")
+atm = AtmosphereModel(FAR, "2027-07-15T18:00Z", climatology="far")
 
 
 # ---------------------------------------------------------------------------

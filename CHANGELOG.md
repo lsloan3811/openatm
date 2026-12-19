@@ -1,8 +1,23 @@
 # Changelog
 
-## 0.1.0
+## 0.2.0
 
 First PyPI release.
+
+### Added
+
+- `Atmosphere(altitude, latitude, longitude, time, realization=None)`: properties on an altitude x latitude x longitude grid (`A.pressure`, `A.temperature`, `A.wind_east`, ...). It uses the climatology of the closest built-in launch site; `climatology=` picks another, or `None` for NRLMSIS alone.
+- `nearest_site(lat, lon)`.
+- `examples/10_six_dof.py`: the atmosphere and wind inside a 6-DOF.
+
+### Changed
+
+- **Breaking:** the site model `Atmosphere(site, time, ...)` is now `AtmosphereModel(site, time, ...)`. Only the name changed; its results are identical.
+- **Breaking:** a site name alone (`"blackrock"`, `"far"`, `"spaceport"`) is now its MERRA-2 climatology, not its radiosonde one. `"far_merra2"` is now `"far"`, and the radiosondes are `"far_igra"`. The files are unchanged, and still download from `data-v1`.
+
+## 0.1.0
+
+Not published on PyPI.
 
 ### Added
 

@@ -1,7 +1,8 @@
 """Launch sites.
 
 Three are built in: ``BLACK_ROCK``, ``SPACEPORT_AMERICA`` and ``FAR``. Look
-them up by name with :func:`get_site`, or define your own ``Site``.
+them up by name with :func:`get_site` or by position with
+:func:`nearest_site`, or define your own ``Site``.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .exceptions import SiteLookupError
+from .geodesy import horizontal_distance
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,11 @@ def get_site(name: str) -> Site:
         return SITES[name.lower().replace(" ", "").replace("_", "").replace("-", "")]
     except KeyError:
         raise SiteLookupError(f"unknown site {name!r}; choose from {sorted(SITES)}") from None
+
+
+def nearest_site(lat: float, lon: float) -> str:
+    """Short name of the built-in site closest to a position: ``nearest_site(40.9, -119.1)`` -> ``"blackrock"``."""
+    return min(list_sites(), key=lambda name: float(horizontal_distance(lat, lon, SITES[name].lat, SITES[name].lon)))
 
 
 def list_sites() -> list[str]:

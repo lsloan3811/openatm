@@ -2,9 +2,9 @@
 
 ::
 
-    from openatm import Atmosphere, AtmosphereStack, BLACK_ROCK, SpaceWeather
+    from openatm import AtmosphereModel, AtmosphereStack, BLACK_ROCK, SpaceWeather
 
-    atm = Atmosphere(BLACK_ROCK, "2027-07-15T14:00Z", space_weather=SpaceWeather.preset("moderate"))
+    atm = AtmosphereModel(BLACK_ROCK, "2027-07-15T14:00Z", space_weather=SpaceWeather.preset("moderate"))
     mean = atm.mean_profile()             # Profile, ground .. 200 km
     real = atm.realization(seed=7)        # one dispersed atmosphere
     tbl = real.table()                    # fast lookup for the 6-DOF
@@ -87,7 +87,7 @@ def _strongest_reduction(current, new):
 class Realization:
     """One dispersed atmosphere: the mean profile plus a perturbation field and dispersed space weather.
 
-    Made by :meth:`Atmosphere.realization`. Use :meth:`profile` for the
+    Made by :meth:`AtmosphereModel.realization`. Use :meth:`profile` for the
     vertical profile at the pad, :meth:`table` for a fast lookup table, or
     :meth:`state` to follow a 3-D path. ``seed`` is the seed that reproduces it.
     """
@@ -149,7 +149,7 @@ class Realization:
         decorrelate with downrange distance and time. Deterministic in its
         inputs, so safe for RK substeps and adaptive steps. For the MSIS
         horizontal and diurnal variation of the mean as well, use
-        :meth:`Atmosphere.trajectory`.
+        :meth:`AtmosphereModel.trajectory`.
 
         Parameters
         ----------
@@ -196,7 +196,7 @@ class Realization:
 
 @dataclass
 class MonteCarloSet:
-    """A list of realizations from :meth:`Atmosphere.monte_carlo`, indexable like a list."""
+    """A list of realizations from :meth:`AtmosphereModel.monte_carlo`, indexable like a list."""
 
     realizations: list[Realization]
     alt: np.ndarray = field(init=False)
@@ -251,12 +251,12 @@ class MonteCarloSet:
 # The model
 # ---------------------------------------------------------------------------
 
-class Atmosphere:
+class AtmosphereModel:
     """Mean atmosphere plus Monte Carlo dispersions for one site and time.
 
     ::
 
-        atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far_merra2")
+        atm = AtmosphereModel(FAR, "2027-07-15T18:00Z", climatology="far")
         mean = atm.mean_profile()
         tbl = atm.realization(seed=7).table()
 
@@ -270,7 +270,7 @@ class Atmosphere:
         F10.7 / Ap drivers for the thermosphere (default: the "moderate" preset).
     climatology:
         A :class:`~openatm.SiteClimatology`, or a string: the name of a
-        climatology (``"far"``, ``"far_merra2"``; downloaded on first use if
+        climatology (``"far"``, ``"far_igra"``; downloaded on first use if
         published) or an ``.npz`` path. Without one the lower atmosphere is
         MSIS's zonal climatology with generic dispersions.
     dispersion:
@@ -631,14 +631,14 @@ class Atmosphere:
 
 @dataclass
 class TrajectoryAtmosphere:
-    """A realization followed along a path: from :meth:`Atmosphere.trajectory`.
+    """A realization followed along a path: from :meth:`AtmosphereModel.trajectory`.
 
     ``state`` is deterministic in its inputs, so it is safe for RK substeps and
     rejected adaptive steps. Perturbations equal the pad profile at the pad and
     decorrelate with horizontal distance and time.
     """
 
-    atmosphere: Atmosphere
+    atmosphere: AtmosphereModel
     realization: Realization
     msis_variation: bool = True
 

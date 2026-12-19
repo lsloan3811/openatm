@@ -55,8 +55,8 @@ pad = SurfaceObservation(
 # Compare
 # ---------------------------------------------------------------------------
 
-climatology_only = Atmosphere(site, time, climatology="far")
-launch_day = Atmosphere(
+climatology_only = AtmosphereModel(site, time, climatology="far")
+launch_day = AtmosphereModel(
     site, time, climatology="far",
     auxiliary_profiles=(AuxiliaryProfile(sonde, fade_m=3000.0, sigma_scale=0.3),),
     surface_obs=pad,

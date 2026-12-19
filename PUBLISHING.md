@@ -19,7 +19,7 @@ No API token is stored anywhere: the release workflow authenticates to PyPI with
 
 ## 2. Data release (`data-v1`)
 
-The six files in `data/clim/` must be attached to a release tagged `data-v1`, under the exact names in `src/openatm/data_manifest.json`.
+The six files in `data/clim/` must be attached to a release tagged `data-v1`, under the names in `src/openatm/data_manifest.json` (`asset` where an entry has one: in `data-v1`, `far.npz` is `far_merra2.npz`).
 
 With the GitHub CLI:
 

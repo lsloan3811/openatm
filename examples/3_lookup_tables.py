@@ -24,7 +24,7 @@ import numpy as np
 from openatm import *
 
 
-atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far")
+atm = AtmosphereModel(FAR, "2027-07-15T18:00Z", climatology="far")
 
 mean_tbl = atm.mean_table()                   # the mean atmosphere
 tbl = atm.realization(seed=7).table(dz=10.0)  # one dispersed atmosphere

@@ -1,13 +1,13 @@
 """
 Mean atmosphere at a launch site.
 
-An Atmosphere is one site at one time. Its mean profile runs from the ground
-to 200 km: the site climatology near the ground (here FAR's radiosonde
+An AtmosphereModel is one site at one time. Its mean profile runs from the ground
+to 200 km: the site climatology near the ground (here FAR's MERRA-2
 climatology, downloaded on first use), blended into NRLMSIS 2.1 above.
 
 This example shows:
 
-    1. Building an Atmosphere for a built-in site.
+    1. Building an AtmosphereModel for a built-in site.
     2. Reading the mean profile at a few altitudes.
     3. The 1-sigma dispersions versus altitude.
     4. Writing the profile to CSV.
@@ -26,11 +26,11 @@ from openatm import *
 
 site = get_site("far")  # also: FAR, BLACK_ROCK, SPACEPORT_AMERICA, or Site(...)
 
-atm = Atmosphere(
+atm = AtmosphereModel(
     site,
     "2027-07-15T18:00Z",                              # UTC
     space_weather=SpaceWeather.preset("moderate"),    # F10.7 / Ap for the thermosphere
-    climatology="far",                                # FAR's radiosonde climatology
+    climatology="far",                                # FAR's MERRA-2 climatology
 )
 
 print(site)

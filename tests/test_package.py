@@ -33,6 +33,6 @@ def test_errors_are_package_and_builtin_types():
     with pytest.raises(openatm.OpenAtmConfigurationError):
         openatm.SpaceWeather.preset("extreme")
     with pytest.raises(ValueError):
-        openatm.Atmosphere(openatm.FAR, sampling="random")
+        openatm.AtmosphereModel(openatm.FAR, sampling="random")
     assert issubclass(openatm.ClimatologyNotFoundError, FileNotFoundError)
     assert issubclass(openatm.DataDownloadError, openatm.OpenAtmError)

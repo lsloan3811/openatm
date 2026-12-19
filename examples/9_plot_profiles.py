@@ -16,7 +16,7 @@ import numpy as np
 from openatm import *
 
 
-atm = Atmosphere(FAR, "2027-01-15T18:00Z", climatology="far")
+atm = AtmosphereModel(FAR, "2027-01-15T18:00Z", climatology="far")
 mean = atm.mean_profile()
 sig = atm.sigma_profile()
 runs = [r.profile() for r in atm.realizations(5, seed=11)]

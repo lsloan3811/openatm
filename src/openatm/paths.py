@@ -4,7 +4,7 @@ Data directory
 --------------
 Built climatologies are read from, and new ones written to, one data directory::
 
-    <data>/clim/     built site climatologies (<site>_igra.npz, <site>_merra2.npz, ...)
+    <data>/clim/     built site climatologies (<site>.npz, <site>_igra.npz, ...)
     <data>/igra/     raw IGRA2 station downloads (inputs to ``openatm igra-build``)
     <data>/merra2/   raw MERRA-2 monthly columns (inputs to ``openatm merra2-build``)
 
@@ -65,7 +65,8 @@ DATA_URL = os.environ.get(
     "OPENATM_DATA_URL", f"https://github.com/lsloan3811/openatm/releases/download/{DATA_RELEASE}/"
 )
 
-#: Climatologies that can be downloaded: file name -> {"bytes": size, "sha256": hash}.
+#: Climatologies that can be downloaded: file name -> {"bytes": size, "sha256": hash}, and "asset":
+#: the file's name in the release, where that is different.
 PUBLISHED: dict[str, dict] = json.loads((Path(__file__).with_name("data_manifest.json")).read_text("utf-8"))
 
 _LFS_POINTER = b"version https://git-lfs"
@@ -75,10 +76,9 @@ _LFS_POINTER = b"version https://git-lfs"
 # Name lookup
 # ---------------------------------------------------------------------------
 
-def _candidates(name: str) -> list[str]:
-    """File names a bare climatology name may refer to: "far" -> far.npz, far_igra.npz."""
-    stem = name[:-4] if name.endswith(".npz") else name
-    return [f"{stem}.npz", f"{stem}_igra.npz"]
+def _file_name(name: str) -> str:
+    """The file a climatology name refers to: "far" -> far.npz."""
+    return name if name.endswith(".npz") else f"{name}.npz"
 
 
 def _check_not_lfs_pointer(path: Path) -> Path:
@@ -99,8 +99,8 @@ def resolve_climatology(name: str | os.PathLike, download: bool = True) -> Path:
     ----------
     name:
         An existing ``.npz`` path, or a bare name looked up in ``CLIM_DIR``:
-        ``"spaceport"`` finds ``spaceport_igra.npz``, ``"far_merra2"`` finds
-        ``far_merra2.npz``.
+        ``"spaceport"`` finds ``spaceport.npz`` (MERRA-2), ``"spaceport_igra"``
+        finds ``spaceport_igra.npz`` (radiosondes).
     download:
         If the name is a published climatology that is not on disk yet,
         download it (unless ``OPENATM_OFFLINE`` is set).
@@ -120,17 +120,15 @@ def resolve_climatology(name: str | os.PathLike, download: bool = True) -> Path:
     p = Path(name)
     if p.is_file():
         return _check_not_lfs_pointer(p)
-    candidates = _candidates(p.name)
-    for fname in candidates:
-        if (CLIM_DIR / fname).is_file():
-            return _check_not_lfs_pointer(CLIM_DIR / fname)
-    published = [f for f in candidates if f in PUBLISHED]
-    if published and download and not os.environ.get("OPENATM_OFFLINE"):
-        return download_climatology(published[0])
-    if published:
+    fname = _file_name(p.name)
+    if (CLIM_DIR / fname).is_file():
+        return _check_not_lfs_pointer(CLIM_DIR / fname)
+    if fname in PUBLISHED:
+        if download and not os.environ.get("OPENATM_OFFLINE"):
+            return download_climatology(fname)
         raise ClimatologyNotFoundError(
-            f"climatology {published[0][:-4]!r} is not in {CLIM_DIR} and downloading is off "
-            f"(OPENATM_OFFLINE): run `openatm data download {published[0][:-4]}` when online"
+            f"climatology {fname[:-4]!r} is not in {CLIM_DIR} and downloading is off "
+            f"(OPENATM_OFFLINE): run `openatm data download {fname[:-4]}` when online"
         )
     raise ClimatologyNotFoundError(
         f"climatology {str(name)!r} was not found as a path or in {CLIM_DIR}. "
@@ -140,7 +138,7 @@ def resolve_climatology(name: str | os.PathLike, download: bool = True) -> Path:
 
 
 def list_climatologies() -> list[str]:
-    """Names of the climatologies on disk in ``CLIM_DIR``, e.g. ``["far_igra", "far_merra2"]``."""
+    """Names of the climatologies on disk in ``CLIM_DIR``, e.g. ``["far", "far_igra"]``."""
     return sorted(f.stem for f in CLIM_DIR.glob("*.npz")) if CLIM_DIR.exists() else []
 
 
@@ -167,9 +165,8 @@ def download_climatology(name: str, force: bool = False, quiet: bool = False) ->
     Parameters
     ----------
     name:
-        A published name, with or without ``.npz``: ``"far_igra"``,
-        ``"spaceport_merra2"``, or a site name such as ``"far"`` for its
-        radiosonde climatology. See :func:`published_climatologies`.
+        A published name, with or without ``.npz``: ``"far"`` (MERRA-2)
+        or ``"far_igra"`` (radiosondes). See :func:`published_climatologies`.
     force:
         Download again even if the file is already there.
     quiet:
@@ -180,15 +177,15 @@ def download_climatology(name: str, force: bool = False, quiet: bool = False) ->
     pathlib.Path
         The downloaded file.
     """
-    fname = next((f for f in _candidates(name) if f in PUBLISHED), None)
-    if fname is None:
+    fname = _file_name(name)
+    if fname not in PUBLISHED:
         raise ClimatologyNotFoundError(f"{name!r} is not a published climatology; choose from {published_climatologies()}")
     entry = PUBLISHED[fname]
     dest = CLIM_DIR / fname
     if dest.is_file() and not force and dest.stat().st_size == entry["bytes"]:
         return dest
     CLIM_DIR.mkdir(parents=True, exist_ok=True)
-    url = DATA_URL.rstrip("/") + "/" + fname
+    url = DATA_URL.rstrip("/") + "/" + entry.get("asset", fname)
     part = dest.with_name(dest.name + ".part")
     say = (lambda msg, end="\n": None) if quiet else (lambda msg, end="\n": print(msg, end=end, file=sys.stderr, flush=True))
     say(f"openatm: downloading {fname} ({entry['bytes'] / 1e6:.0f} MB) to {CLIM_DIR}")

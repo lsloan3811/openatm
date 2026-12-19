@@ -45,8 +45,8 @@ def _site_key(site: Site) -> str:
 
 
 def _atm(args):
-    """The :class:`~openatm.Atmosphere` described by the common model options."""
-    from .model import Atmosphere
+    """The :class:`~openatm.AtmosphereModel` described by the common model options."""
+    from .model import AtmosphereModel
     from .msis import SpaceWeather
 
     if args.f107 is None:
@@ -66,7 +66,7 @@ def _atm(args):
                 profile = parse_wyoming_text(f.read())
         auxiliary.append(AuxiliaryProfile(profile))
 
-    return Atmosphere(
+    return AtmosphereModel(
         _site(args),
         args.time,
         space_weather=space_weather,
@@ -180,7 +180,7 @@ def _merra2(args):
     clim = merra2.build_climatology(column_dir, site, blend_km=blend_km)
     if args.out is None:
         CLIM_DIR.mkdir(parents=True, exist_ok=True)
-        args.out = str(CLIM_DIR / f"{key}_merra2.npz")
+        args.out = str(CLIM_DIR / f"{key}.npz")
     clim.save(args.out)
     print(
         f"wrote {args.out}: {clim.meta['profiles']} profiles ({clim.meta['years']}), "
@@ -195,8 +195,8 @@ def _clim_splice(args):
 
     site = get_site(args.site)
     key = _site_key(site)
-    lower = SiteClimatology.load(args.lower or key)
-    upper = SiteClimatology.load(args.upper or f"{key}_merra2")
+    lower = SiteClimatology.load(args.lower or f"{key}_igra")
+    upper = SiteClimatology.load(args.upper or key)
     clim = splice_climatologies(lower, upper, site.lat, _km_band(args.blend_km))
     out = args.out or str(CLIM_DIR / f"{key}_sonde_merra2.npz")
     clim.save(out)
@@ -301,8 +301,8 @@ def _build_parser():
     p = commands.add_parser("data", help="list / download the published site climatologies")
     data_commands = p.add_subparsers(dest="data_cmd", required=True)
     data_commands.add_parser("list", help="published climatologies and which are on disk")
-    q = data_commands.add_parser("download", help="download climatologies: names, a site (its _igra file), or 'all'")
-    q.add_argument("names", nargs="+", help="e.g. far far_merra2, or all")
+    q = data_commands.add_parser("download", help="download climatologies: names, or 'all'")
+    q.add_argument("names", nargs="+", help="e.g. far far_igra, or all")
     q.add_argument("--force", action="store_true", help="download again even if present")
     data_commands.add_parser("path", help="print the data directory")
     data_commands.add_parser(
@@ -356,13 +356,13 @@ def _build_parser():
     p = commands.add_parser("merra2-build", help="build a site climatology npz (to ~64 km) from downloaded MERRA-2")
     _add_custom_site_options(p)
     p.add_argument("--dir", help="monthly MERRA-2 files (default: data/merra2/<site> in the data directory)")
-    p.add_argument("--out", help="output .npz (default: data/clim/<site>_merra2.npz in the data directory)")
+    p.add_argument("--out", help="output .npz (default: data/clim/<site>.npz in the data directory)")
     p.add_argument("--blend-km", default="50-60", help="default climatology -> MSIS blend stored in the file")
 
     p = commands.add_parser("clim-splice", help="join two climatologies day by day, e.g. radiosondes below MERRA-2")
     p.add_argument("--site", default="blackrock", help="blackrock | spaceport | far (sets the defaults below)")
-    p.add_argument("--lower", help="lower climatology name or .npz (default: <site>, its radiosonde climatology)")
-    p.add_argument("--upper", help="upper climatology name or .npz (default: <site>_merra2)")
+    p.add_argument("--lower", help="lower climatology name or .npz (default: <site>_igra)")
+    p.add_argument("--upper", help="upper climatology name or .npz (default: <site>)")
     p.add_argument("--blend-km", default="20-25", help="splice band, km MSL (default 20-25)")
     p.add_argument("--out", help="output .npz (default: data/clim/<site>_sonde_merra2.npz in the data directory)")
 

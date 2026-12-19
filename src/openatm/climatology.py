@@ -46,8 +46,8 @@ def _quiet_nan_warnings():
 class SiteClimatology:
     """Every historical profile at one site, binned by month and UTC hour.
 
-    Load one with ``SiteClimatology.load("far_merra2")`` (a name or an .npz
-    path), or pass the name straight to ``Atmosphere(climatology=...)``. Build
+    Load one with ``SiteClimatology.load("far")`` (a name or an .npz
+    path), or pass the name straight to ``AtmosphereModel(climatology=...)``. Build
     new ones with ``openatm igra-build``, ``era5-build`` or ``merra2-build``.
 
     Parameters
@@ -102,7 +102,7 @@ class SiteClimatology:
         ----------
         path:
             An .npz file, or a name looked up in the data directory
-            (``"spaceport"`` -> spaceport_igra.npz), downloaded on first use if
+            (``"spaceport"`` -> spaceport.npz), downloaded on first use if
             published (see :mod:`openatm.paths`).
         """
         from .paths import resolve_climatology

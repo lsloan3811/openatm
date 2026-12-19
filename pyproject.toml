@@ -1,6 +1,6 @@
 [project]
 name = "openatm"
-version = "0.1.0"
+version = "0.2.0"
 description = "High-fidelity atmosphere model for trajectory simulation: mean atmosphere plus Monte Carlo dispersions from the ground to 200+ km, built only from public models and data."
 readme = "README.md"
 license = "GPL-3.0-only"

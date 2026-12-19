@@ -17,7 +17,7 @@ Steps
    the Earthdata profile page and set the ``EARTHDATA_TOKEN`` environment variable.
 2. ``pip install "openatm[merra2]"`` (requests, netCDF4).
 3. ``openatm merra2-download --site far``   (-> data/merra2/far/, resumable)
-4. ``openatm merra2-build --site far``      (-> data/clim/far_merra2.npz)
+4. ``openatm merra2-build --site far``      (-> data/clim/far.npz)
 
 Only the 2x2 grid columns around the pad are fetched (Earthdata Cloud OPeNDAP,
 a few kB per day instead of ~1 GB global files) and stored as one small .npz
@@ -349,7 +349,7 @@ def build_climatology(
     top_m:
         Top of the default grid [m].
     blend_km:
-        Stored in the climatology and used by :class:`~openatm.Atmosphere` as
+        Stored in the climatology and used by :class:`~openatm.AtmosphereModel` as
         its default climatology-to-MSIS blend (MERRA-2 is used to ~60 km,
         rather than the 35-45 km default for sondes and ERA5).
     progress:

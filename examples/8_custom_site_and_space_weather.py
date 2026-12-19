@@ -22,7 +22,7 @@ from openatm import *
 
 pad = Site("My pad", lat=39.0, lon=-118.5, elevation_m=1250.0, z0_m=0.03)
 
-atm = Atmosphere(pad, "2027-03-01T16:00Z")  # no climatology: MSIS + defaults
+atm = AtmosphereModel(pad, "2027-03-01T16:00Z")  # no climatology: MSIS + defaults
 mean = atm.mean_profile()
 print(f"{pad.name}: lower atmosphere from {mean.meta['source']}, ground T {mean.T[0]:.1f} K")
 

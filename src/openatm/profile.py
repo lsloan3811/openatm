@@ -49,7 +49,7 @@ class Profile:
     fields also have descriptive aliases: ``temperature``, ``pressure``,
     ``density``.
 
-    Profiles come from :meth:`Atmosphere.mean_profile`,
+    Profiles come from :meth:`AtmosphereModel.mean_profile`,
     :meth:`Realization.profile`, :func:`msis_profile`, :func:`ussa76` and the
     sounding readers; build your own with ``Profile(alt=..., T=..., p=..., rho=..., u=..., v=...)``.
     """

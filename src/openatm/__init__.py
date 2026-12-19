@@ -3,12 +3,17 @@
 openatm gives a mean atmosphere plus Monte Carlo dispersions from the ground to
 200+ km at a launch site, with fast lookups for use inside a 6-DOF::
 
-    from openatm import Atmosphere, FAR
+    from openatm import Atmosphere
 
-    atm = Atmosphere(FAR, "2027-07-15T18:00Z", climatology="far_merra2")
-    tbl = atm.realization(seed=7).table()
-    s = tbl.scalar(35_000.0)        # m MSL -> AtmState
-    s.density, s.speed_of_sound, s.wind_enu
+    A = Atmosphere(altitude, latitude, longitude, "2027-07-15T18:00Z", realization=7)
+    A.pressure, A.temperature, A.wind_east
+
+or, for a fast lookup table at one launch site::
+
+    from openatm import AtmosphereModel, FAR
+
+    model = AtmosphereModel(FAR, "2027-07-15T18:00Z", climatology="far")
+    s = model.realization(seed=7).table().scalar(35_000.0)        # m MSL -> AtmState
 
 It is built only from public models and data: NRLMSIS 2.x, the US Standard
 Atmosphere 1976, the ERA5 and MERRA-2 reanalyses, NOAA IGRA radiosondes,
@@ -21,10 +26,13 @@ modules :mod:`openatm.sounding`, :mod:`openatm.igra`, :mod:`openatm.era5` and
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-# Model
-from .model import Atmosphere, MonteCarloSet, Realization, TrajectoryAtmosphere
+# Atmosphere at given altitudes, latitudes, longitudes and time
+from .atmosphere import Atmosphere
+
+# Site model
+from .model import AtmosphereModel, MonteCarloSet, Realization, TrajectoryAtmosphere
 
 # Lookups for the integrator
 from .table import AtmosphereStack, AtmosphereTable, AtmState
@@ -35,7 +43,7 @@ from .msis import SpaceWeather, msis_profile
 from .ussa76 import ussa76
 
 # Sites
-from .sites import BLACK_ROCK, FAR, SITES, SPACEPORT_AMERICA, Site, get_site, list_sites
+from .sites import BLACK_ROCK, FAR, SITES, SPACEPORT_AMERICA, Site, get_site, list_sites, nearest_site
 
 # Site climatologies and their data
 from .climatology import SiteClimatology
@@ -69,8 +77,10 @@ from .exceptions import (
 
 __all__ = [
     "__version__",
-    # model
+    # atmosphere at given points
     "Atmosphere",
+    # site model
+    "AtmosphereModel",
     "MonteCarloSet",
     "Realization",
     "TrajectoryAtmosphere",
@@ -91,6 +101,7 @@ __all__ = [
     "Site",
     "get_site",
     "list_sites",
+    "nearest_site",
     # climatologies
     "CLIM_DIR",
     "DATA_DIR",
