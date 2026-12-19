@@ -62,7 +62,7 @@ def test_bad_inputs():
         with pytest.raises(OpenAtmConfigurationError):
             Atmosphere(1000.0, 35.0, -118.0, TIME, realization, climatology=None)
     with pytest.raises(TypeError):
-        Atmosphere(1000.0, 35.0, -118.0, TIME, not_an_option=1)
+        Atmosphere(1000.0, 35.0, -118.0, TIME, climatology=None, not_an_option=1)
 
 
 def test_warns_far_from_the_climatology():
